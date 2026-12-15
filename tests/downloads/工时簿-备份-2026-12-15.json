@@ -1,0 +1,79 @@
+{
+  "app": "worklog",
+  "version": 1,
+  "exportedAt": "2026-12-15T11:36:08.049Z",
+  "projects": [
+    {
+      "id": "p_mxomjt7k_360i0417",
+      "name": "官网改版 2.0",
+      "plannedHours": 50,
+      "startDate": "2026-12-15",
+      "dueDate": "2026-12-31",
+      "completedDate": "",
+      "note": "首页、产品页与后台管理系统的整体改版",
+      "color": "#2F6BFF",
+      "subitems": [
+        {
+          "id": "s_mxomjt7k_61591p2u",
+          "kind": "DB",
+          "name": "DB",
+          "plannedHours": 8,
+          "startDate": "",
+          "dueDate": "",
+          "completedDate": "",
+          "note": ""
+        },
+        {
+          "id": "s_mxomjt7k_2o1g6g6q",
+          "kind": "Program",
+          "name": "Program",
+          "plannedHours": 20,
+          "startDate": "",
+          "dueDate": "",
+          "completedDate": "2026-12-15",
+          "note": ""
+        },
+        {
+          "id": "s_mxomjt7k_0r223o0u",
+          "kind": "Document",
+          "name": "Document",
+          "plannedHours": 6,
+          "startDate": "",
+          "dueDate": "",
+          "completedDate": "",
+          "note": ""
+        }
+      ],
+      "createdAt": 1797334491296
+    }
+  ],
+  "entries": [
+    {
+      "id": "e_mxomjtwx_6c716k5r",
+      "date": "2026-12-15",
+      "projectId": "p_mxomjt7k_360i0417",
+      "subitemId": "s_mxomjt7k_2o1g6g6q",
+      "hours": 2.5,
+      "note": "接口联调",
+      "createdAt": 1797334492209
+    },
+    {
+      "id": "e_mxomjujz_694s542y",
+      "date": "2026-12-15",
+      "projectId": "p_mxomjt7k_360i0417",
+      "subitemId": "",
+      "hours": 1.5,
+      "note": "需求沟通与评审",
+      "createdAt": 1797334493039
+    },
+    {
+      "id": "e_mxomjukg_1o1s3z5a",
+      "date": "2026-12-14",
+      "projectId": "p_mxomjt7k_360i0417",
+      "subitemId": "s_mxomjt7k_61591p2u",
+      "hours": 1.5,
+      "note": "表结构设计",
+      "createdAt": 1797334493056
+    }
+  ]
+}
