@@ -67,6 +67,34 @@ test('date formatting', () => {
   assert.equal(C.relativeDayLabel('2026-12-14', today), '昨天');
   assert.equal(C.monthTitle(today), '2026年12月');
 });
+test('calendar columns start on Monday', () => {
+  assert.equal(C.weekdayMondayFirst('2026-12-14'), 0);
+  assert.equal(C.weekdayMondayFirst('2026-12-15'), 1);
+  assert.equal(C.weekdayMondayFirst('2026-12-20'), 6);
+  assert.equal(C.weekdayMondayFirst('not-a-date'), 0);
+});
+test('month arithmetic clamps to the last day of shorter months', () => {
+  assert.equal(C.addMonths('2026-01-31', 1), '2026-02-28');
+  assert.equal(C.addMonths('2028-01-31', 1), '2028-02-29');
+  assert.equal(C.addMonths('2026-03-31', -1), '2026-02-28');
+  assert.equal(C.addMonths('2026-12-15', 1), '2027-01-15');
+});
+test('week and month ranges', () => {
+  assert.deepEqual(C.getPeriodRange('week', '2026-12-15'), {
+    mode: 'week', anchor: '2026-12-15', start: '2026-12-14', end: '2026-12-20'
+  });
+  assert.deepEqual(C.getPeriodRange('week', '2026-12-13'), {
+    mode: 'week', anchor: '2026-12-13', start: '2026-12-07', end: '2026-12-13'
+  });
+  assert.deepEqual(C.getPeriodRange('week', '2026-12-14'), {
+    mode: 'week', anchor: '2026-12-14', start: '2026-12-14', end: '2026-12-20'
+  });
+  assert.deepEqual(C.getPeriodRange('month', '2028-02-10'), {
+    mode: 'month', anchor: '2028-02-10', start: '2028-02-01', end: '2028-02-29'
+  });
+  assert.equal(C.isDateInRange('2026-12-20', '2026-12-14', '2026-12-20'), true);
+  assert.equal(C.isDateInRange('2026-12-21', '2026-12-14', '2026-12-20'), false);
+});
 
 console.log('defaults');
 test('default subitems are DB, Program and Document', () => {
@@ -74,7 +102,10 @@ test('default subitems are DB, Program and Document', () => {
   assert.deepEqual(subs.map(sub => sub.kind), ['DB', 'Program', 'Document']);
   assert.deepEqual(subs.map(sub => sub.name), ['DB', 'Program', 'Document']);
   assert.deepEqual(subs.map(sub => sub.plannedHours), [8, 20, 6]);
-  assert.ok(subs.every(sub => sub.id && sub.startDate === '' && sub.completedDate === ''));
+  assert.ok(subs.every(sub => sub.id && sub.startDate === '' && sub.completedDate === '' && sub.completed === false));
+  assert.equal(C.KIND_BY_ID.DB.title, 'Design Basis');
+  assert.equal(C.KIND_BY_ID.Program.title, '程序');
+  assert.equal(C.KIND_BY_ID.Document.title, '文档');
 });
 test('formatHours trims trailing zeros and rounds to 2 decimals', () => {
   assert.equal(C.formatHours(2), '2');
@@ -147,6 +178,15 @@ test('ongoing count excludes planned and completed projects', () => {
   const done = { ...state.projects[0], id: 'p3', name: '已完成', completedDate: '2026-12-14', dueDate: '', subitems: [], color: '#E08A1E' };
   assert.equal(C.countOngoingProjects([...state.projects, planned, done], state.entries, today), 1);
 });
+test('completion is a manual flag independent of the completion date', () => {
+  const project = { id: 'x', name: 'X', plannedHours: 1, startDate: '2026-12-01', dueDate: '2026-12-31', completedDate: '', subitems: [] };
+  assert.equal(C.getProjectStatus(project, [], today).key, 'active');
+  assert.equal(C.getProjectStatus({ ...project, completed: true }, [], today).key, 'done');
+  assert.equal(C.getProjectStatus({ ...project, completed: true, completedDate: '' }, [], today).key, 'done');
+  assert.equal(C.getProjectStatus({ ...project, completed: true, completedDate: '2027-02-01' }, [], today).key, 'done');
+  assert.equal(C.getProjectStatus({ ...project, completed: false, completedDate: '2027-02-01' }, [], today).key, 'active');
+  assert.equal(C.getProjectStatus({ ...project, completed: false, completedDate: '2027-02-01', dueDate: '2026-12-10' }, [], today).key, 'overdue');
+});
 
 console.log('date grouping and summaries');
 test('today card is first even with future-dated entries', () => {
@@ -165,6 +205,38 @@ test('today card is added when it has no entries', () => {
   const groups = C.groupEntriesByDate([{ id: 'a', date: '2026-12-14', projectId: 'p1', hours: 1 }], today);
   assert.deepEqual(groups.map(g => g.date), ['2026-12-15', '2026-12-14']);
   assert.equal(groups[0].entries.length, 0);
+});
+test('range grouping can omit the empty today card', () => {
+  const groups = C.groupEntriesByDate(
+    [{ id: 'a', date: '2026-12-20', projectId: 'p1', hours: 1 }],
+    today,
+    { includeToday: false }
+  );
+  assert.deepEqual(groups.map(group => group.date), ['2026-12-20']);
+});
+test('period summaries and project preview ignore dates outside the range', () => {
+  const entries = [
+    { id: 'a', date: '2026-12-13', projectId: 'p1', hours: 9 },
+    { id: 'b', date: '2026-12-14', projectId: 'p1', hours: 1.5 },
+    { id: 'c', date: '2026-12-15', projectId: 'p2', hours: 2 },
+    { id: 'd', date: '2026-12-15', projectId: 'p1', hours: 1 },
+    { id: 'e', date: '2026-12-31', projectId: 'p2', hours: 8 }
+  ];
+  const range = C.getPeriodRange('week', '2026-12-15');
+  const summary = C.summarizePeriod(entries, range.start, range.end);
+  assert.equal(summary.total, 4.5);
+  assert.equal(summary.count, 3);
+  assert.equal(summary.days, 2);
+
+  const projects = [
+    { id: 'p1', name: '项目一' },
+    { id: 'p2', name: '项目二' },
+    { id: 'p3', name: '项目三' }
+  ];
+  const preview = C.projectHoursInRange(projects, entries, range.start, range.end);
+  assert.equal(preview.total, 4.5);
+  assert.deepEqual(preview.items.map(item => [item.project.id, item.hours]), [['p1', 2.5], ['p2', 2]]);
+  assert.equal(preview.items.some(item => item.project.id === 'p3'), false);
 });
 test('month summary only counts the current month', () => {
   const state = sampleState();
@@ -234,6 +306,31 @@ test('coerceState drops invalid entries, orphaned projects and fixes subitem ref
 test('coerceState handles a completely empty or broken object', () => {
   assert.deepEqual(C.coerceState(null), C.emptyState());
   assert.deepEqual(C.coerceState({ projects: 'x', entries: {} }), C.emptyState());
+});
+test('older backups without a completed flag keep their completion meaning', () => {
+  const legacy = C.coerceState({
+    projects: [
+      { id: 'p1', name: '旧项目已完成', plannedHours: 5, completedDate: '2026-12-10', subitems: [] },
+      { id: 'p2', name: '旧项目未完成', plannedHours: 5, completedDate: '', subitems: [] }
+    ],
+    entries: []
+  });
+  assert.equal(legacy.projects[0].completed, true);
+  assert.equal(legacy.projects[1].completed, false);
+
+  const explicit = C.coerceState({
+    projects: [
+      {
+        id: 'p3', name: '未来完成日期但未完成', plannedHours: 5, completed: false, completedDate: '2027-01-10', subitems: [
+          { id: 's1', kind: 'DB', name: 'DB', completedDate: '2027-01-10' }
+        ]
+      }
+    ],
+    entries: []
+  });
+  assert.equal(explicit.projects[0].completed, false);
+  assert.equal(explicit.projects[0].completedDate, '2027-01-10');
+  assert.equal(explicit.projects[0].subitems[0].completed, true);
 });
 test('HTML escaping covers text and attributes', () => {
   assert.equal(C.escapeHtml('<img src=x onerror="alert(1)">&\''), '&lt;img src=x onerror=&quot;alert(1)&quot;&gt;&amp;&#39;');

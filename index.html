@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>工时簿 · 项目工时记录</title>
-  <meta name="description" content="按日期记录项目与子条目（DB / Program / Document）的实际工时，自动计算剩余工时。">
+  <meta name="description" content="记录项目与子条目（DB / Program / Document）工时，在日历页查看每日工时和当天明细，自动计算剩余工时。">
   <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#F2F4F8" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0D1015" media="(prefers-color-scheme: dark)">
@@ -119,8 +119,12 @@
   <nav id="tabbar" class="tabbar" aria-label="主导航">
     <div class="tabbar-inner">
       <a class="tab is-active" href="#/dates" data-tab="dates" aria-current="page">
-        <svg class="icon" aria-hidden="true"><use href="#i-calendar"></use></svg>
+        <svg class="icon" aria-hidden="true"><use href="#i-list"></use></svg>
         <span>日期</span>
+      </a>
+      <a class="tab" href="#/calendar" data-tab="calendar">
+        <svg class="icon" aria-hidden="true"><use href="#i-calendar"></use></svg>
+        <span>日历</span>
       </a>
       <a class="tab" href="#/projects" data-tab="projects">
         <svg class="icon" aria-hidden="true"><use href="#i-folder"></use></svg>

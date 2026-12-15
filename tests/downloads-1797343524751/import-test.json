@@ -1,0 +1,130 @@
+{
+  "app": "worklog",
+  "version": 2,
+  "exportedAt": "2026-12-15T14:05:24.812Z",
+  "projects": [
+    {
+      "id": "p_mxorwk3t_3w6q6e06",
+      "name": "导入验证项目",
+      "plannedHours": 66,
+      "startDate": "2026-12-15",
+      "dueDate": "2026-12-29",
+      "completedDate": "2027-01-24",
+      "completed": false,
+      "note": "",
+      "color": "#2F6BFF",
+      "subitems": [
+        {
+          "id": "s_mxorwk3t_0i724t63",
+          "kind": "DB",
+          "name": "DB",
+          "plannedHours": 5,
+          "startDate": "",
+          "dueDate": "",
+          "completedDate": "2027-01-24",
+          "completed": false,
+          "note": ""
+        },
+        {
+          "id": "s_mxorwk3t_2g4a1q0y",
+          "kind": "Program",
+          "name": "Program",
+          "plannedHours": 10,
+          "startDate": "",
+          "dueDate": "",
+          "completedDate": "",
+          "completed": false,
+          "note": ""
+        },
+        {
+          "id": "s_mxorwk3t_3j2g4k29",
+          "kind": "Document",
+          "name": "Document",
+          "plannedHours": 5,
+          "startDate": "",
+          "dueDate": "",
+          "completedDate": "",
+          "completed": false,
+          "note": ""
+        }
+      ],
+      "createdAt": 1797343484105
+    },
+    {
+      "id": "p_mxorwlb3_0y364e4y",
+      "name": "第二项目",
+      "plannedHours": 10,
+      "startDate": "2026-12-15",
+      "dueDate": "",
+      "completedDate": "",
+      "completed": false,
+      "note": "",
+      "color": "#7C5CFF",
+      "subitems": [
+        {
+          "id": "s_mxorwlb3_6214354k",
+          "kind": "DB",
+          "name": "DB",
+          "plannedHours": 0,
+          "startDate": "",
+          "dueDate": "",
+          "completedDate": "",
+          "completed": false,
+          "note": ""
+        },
+        {
+          "id": "s_mxorwlb3_3l3c5k2p",
+          "kind": "Program",
+          "name": "Program",
+          "plannedHours": 0,
+          "startDate": "",
+          "dueDate": "",
+          "completedDate": "",
+          "completed": false,
+          "note": ""
+        },
+        {
+          "id": "s_mxorwlb3_3i6x4c1s",
+          "kind": "Document",
+          "name": "Document",
+          "plannedHours": 0,
+          "startDate": "",
+          "dueDate": "",
+          "completedDate": "",
+          "completed": false,
+          "note": ""
+        }
+      ],
+      "createdAt": 1797343485663
+    }
+  ],
+  "entries": [
+    {
+      "id": "e_mxorwl4w_58704j2a",
+      "date": "2026-12-18",
+      "projectId": "p_mxorwk3t_3w6q6e06",
+      "subitemId": "s_mxorwk3t_2g4a1q0y",
+      "hours": 2,
+      "note": "未来工作",
+      "createdAt": 1797343485440
+    },
+    {
+      "id": "e_mxorwlgz_3t213e2s",
+      "date": "2026-12-15",
+      "projectId": "p_mxorwk3t_3w6q6e06",
+      "subitemId": "",
+      "hours": 1,
+      "note": "今日工作",
+      "createdAt": 1797343485875
+    },
+    {
+      "id": "e_mxorwlmn_365s0z5b",
+      "date": "2026-12-15",
+      "projectId": "p_mxorwlb3_0y364e4y",
+      "subitemId": "s_mxorwlb3_3l3c5k2p",
+      "hours": 4,
+      "note": "第二项目工作",
+      "createdAt": 1797343486079
+    }
+  ]
+}

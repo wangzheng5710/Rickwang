@@ -8,8 +8,8 @@ import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const DOWNLOAD_DIR = path.join(__dirname, 'downloads');
-fs.rmSync(DOWNLOAD_DIR, { recursive: true, force: true });
+// A fresh directory per run avoids stale/locked downloads from earlier runs.
+const DOWNLOAD_DIR = path.join(__dirname, `downloads-${Date.now()}`);
 fs.mkdirSync(DOWNLOAD_DIR, { recursive: true });
 
 const BASE = process.env.BASE_URL || 'http://127.0.0.1:8765/';

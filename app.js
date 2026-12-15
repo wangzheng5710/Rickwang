@@ -11,8 +11,10 @@
   }
 
   const { escapeHtml: esc, formatHours } = C;
-  const APP_VERSION = '1.0.0';
+  const APP_VERSION = '1.3.0';
   const INSTALL_TIP_KEY = 'worklog.installTipDismissed';
+  const PERIOD_MODE_KEY = 'worklog.ui.periodMode';
+  const CALENDAR_MODE_KEY = 'worklog.ui.calendarMode';
 
   const els = {
     view: document.getElementById('view'),
@@ -24,7 +26,11 @@
   };
 
   const ui = {
-    sheetReturnFocus: null
+    sheetReturnFocus: null,
+    dateMode: readDateMode(),
+    dateAnchor: null,
+    calendarMode: readCalendarMode(),
+    calendarAnchor: null
   };
 
   let loadWarning = '';
@@ -72,6 +78,106 @@
   state.projects.forEach(function (project) {
     if (!Array.isArray(project.subitems)) project.subitems = [];
   });
+
+  /* ------------------------------------------------------------------ */
+  /* Date and calendar period state                                      */
+  /* ------------------------------------------------------------------ */
+
+  function readDateMode() {
+    try {
+      return localStorage.getItem(PERIOD_MODE_KEY) === 'month' ? 'month' : 'week';
+    } catch (_) {
+      return 'week';
+    }
+  }
+
+  function readCalendarMode() {
+    try {
+      return localStorage.getItem(CALENDAR_MODE_KEY) === 'week' ? 'week' : 'month';
+    } catch (_) {
+      return 'month';
+    }
+  }
+
+  function writeMode(page, mode) {
+    try {
+      localStorage.setItem(page === 'calendar' ? CALENDAR_MODE_KEY : PERIOD_MODE_KEY, mode);
+    } catch (_) { /* UI preference only */ }
+  }
+
+  function getPageAnchor(page) {
+    return page === 'calendar' ? ui.calendarAnchor : ui.dateAnchor;
+  }
+
+  function setPageAnchor(page, anchor) {
+    if (page === 'calendar') ui.calendarAnchor = anchor;
+    else ui.dateAnchor = anchor;
+  }
+
+  function getDisplayedPeriod(today = C.todayString(), page = 'dates') {
+    const calendar = page === 'calendar';
+    const mode = calendar
+      ? (ui.calendarMode === 'week' ? 'week' : 'month')
+      : (ui.dateMode === 'month' ? 'month' : 'week');
+    const storedAnchor = getPageAnchor(page);
+    const anchor = storedAnchor && C.isValidDateString(storedAnchor) ? storedAnchor : today;
+    const range = C.getPeriodRange(mode, anchor);
+    return {
+      mode,
+      range,
+      current: C.isDateInRange(today, range.start, range.end)
+    };
+  }
+
+  function periodRangeLabel(range, today) {
+    if (range.mode === 'month') return C.monthTitle(range.start);
+    return `${dateShortSmart(range.start, today)}–${dateShortSmart(range.end, today)}`;
+  }
+
+  function periodRangeTitle(range) {
+    if (range.mode === 'month') return C.monthTitle(range.start);
+    return `${C.formatDateCN(range.start)} 至 ${C.formatDateCN(range.end)}`;
+  }
+
+  function setPeriodMode(nextMode, page) {
+    const calendar = page === 'calendar';
+    const mode = nextMode === 'month' ? 'month' : 'week';
+    const currentMode = calendar ? ui.calendarMode : ui.dateMode;
+    if (currentMode === mode) return;
+    if (calendar) ui.calendarMode = mode;
+    else ui.dateMode = mode;
+    writeMode(page, mode);
+    const anchorValue = getPageAnchor(page);
+    if (anchorValue && C.isValidDateString(anchorValue)) {
+      const range = C.getPeriodRange(mode, anchorValue);
+      setPageAnchor(page, C.isDateInRange(C.todayString(), range.start, range.end) ? null : range.start);
+    }
+    render();
+    window.scrollTo(0, 0);
+  }
+
+  function shiftPeriod(direction, page) {
+    const today = C.todayString();
+    const period = getDisplayedPeriod(today, page);
+    const range = period.range;
+    const newAnchor = period.mode === 'week'
+      ? C.addDays(range.start, direction * 7)
+      : C.addMonths(range.start, direction);
+    const newRange = C.getPeriodRange(period.mode, newAnchor);
+    setPageAnchor(page, C.isDateInRange(today, newRange.start, newRange.end) ? null : newRange.start);
+    render();
+    window.scrollTo(0, 0);
+  }
+
+  function resetPeriod(page) {
+    setPageAnchor(page, null);
+    render();
+    window.scrollTo(0, 0);
+  }
+
+  function periodPageForRoute(route) {
+    return route && route.view === 'calendar' ? 'calendar' : 'dates';
+  }
 
   /* ------------------------------------------------------------------ */
   /* Small helpers                                                       */
@@ -123,6 +229,12 @@
     if (!dateString) return '';
     if (dateString.slice(0, 4) === today.slice(0, 4)) return C.formatDateShort(dateString);
     return `${dateString.slice(0, 4)}/${C.formatDateShort(dateString)}`;
+  }
+
+  function dateMetaSmart(dateString, today) {
+    if (!dateString) return '';
+    if (dateString.slice(0, 4) === today.slice(0, 4)) return C.formatDateCompact(dateString, today);
+    return `${dateString.slice(0, 4)}/${Number(dateString.slice(5, 7))}/${Number(dateString.slice(8, 10))}`;
   }
 
   function statusChip(status) {
@@ -323,6 +435,13 @@
       return { view: 'projects' };
     }
     if (base === 'settings') return { view: 'settings' };
+    if (base === 'calendar') return { view: 'calendar' };
+    if (base === 'day') {
+      const date = parts[1] || '';
+      let decoded = date;
+      try { decoded = decodeURIComponent(date); } catch (_) { /* keep raw */ }
+      return { view: 'day', date: C.isValidDateString(decoded) ? decoded : '' };
+    }
     return { view: 'dates' };
   }
 
@@ -336,7 +455,10 @@
   }
 
   function updateChrome(route, fabMode) {
-    const activeTab = route.view === 'dates' ? 'dates' : (route.view === 'settings' ? 'settings' : 'projects');
+    let activeTab = 'dates';
+    if (route.view === 'calendar' || route.view === 'day') activeTab = 'calendar';
+    else if (route.view === 'settings') activeTab = 'settings';
+    else if (route.view === 'projects' || route.view === 'project') activeTab = 'projects';
     els.tabbar.querySelectorAll('.tab').forEach(tab => {
       const active = tab.dataset.tab === activeTab;
       tab.classList.toggle('is-active', active);
@@ -364,6 +486,10 @@
       html = renderDatesPage(today);
       title = '工时记录';
       fabMode = state.projects.length ? 'entry-today' : 'new-project';
+    } else if (route.view === 'calendar') {
+      html = renderCalendarPage(today);
+      title = '工时日历';
+      fabMode = state.projects.length ? 'entry-today' : 'new-project';
     } else if (route.view === 'projects') {
       html = renderProjectsPage(today);
       title = '项目';
@@ -375,12 +501,17 @@
       // The detail page already offers 记工时 on the project and every
       // subitem, so a floating button would only cover those controls.
       fabMode = 'hidden';
+    } else if (route.view === 'day') {
+      html = route.date ? renderDayPage(route.date, today) : renderDayNotFound();
+      title = route.date ? C.formatDateCompact(route.date, today) : '日期未找到';
+      fabMode = 'hidden';
     } else {
       html = renderSettingsPage(today);
       title = '设置';
       fabMode = 'hidden';
     }
 
+    els.view.dataset.page = route.view;
     els.view.innerHTML = html;
     document.title = `${title} · 工时簿`;
     updateChrome(route, fabMode);
@@ -424,18 +555,24 @@
   }
 
   function renderDatesPage(today) {
-    const month = C.summarizeMonth(state.entries, today);
+    const period = getDisplayedPeriod(today, 'dates');
+    const range = period.range;
+    const periodSummary = C.summarizePeriod(state.entries, range.start, range.end);
     const todayTotal = C.sumEntryHours(C.entriesForDate(state.entries, today));
     const summary = C.summarizeAll(state.projects, state.entries, today);
-    const groups = C.groupEntriesByDate(state.entries, today);
+    const groups = C.groupEntriesByDate(periodSummary.entries, today, { includeToday: period.current });
+    const projectHours = C.projectHoursInRange(state.projects, state.entries, range.start, range.end);
+    const headRight = period.current
+      ? `<div class="page-mark" aria-hidden="true">${icon('clock')}</div>`
+      : `<button class="page-today-btn" type="button" data-action="period-today" aria-label="回到今天">今天</button>`;
     const head = `
       <header class="page-head">
         <div class="page-head-main">
-          <p class="eyebrow">${esc(C.monthTitle(today))}</p>
+          <p class="eyebrow">项目工时</p>
           <h1 class="page-title">工时记录</h1>
           <p class="page-sub">${esc(C.formatDateCN(today, { includeYear: false, includeWeekday: true }))}</p>
         </div>
-        <div class="page-mark" aria-hidden="true">${icon('clock')}</div>
+        ${headRight}
       </header>`;
     const tip = shouldShowInstallTip() ? renderInstallTip() : '';
 
@@ -451,31 +588,222 @@
         </section>`;
     }
 
+    const periodBar = renderPeriodBar(period, today);
     const stats = `
       <section class="stat-card" aria-label="工时概览">
         <div class="stat">
-          <span class="stat-label">今日工时</span>
-          <strong class="stat-value">${formatHours(todayTotal)}<small>h</small></strong>
+          <span class="stat-label">${period.mode === 'week' ? '7日工时' : '30日工时'}</span>
+          <strong class="stat-value">${formatHours(periodSummary.total)}<small>h</small></strong>
         </div>
         <div class="stat">
-          <span class="stat-label">本月工时</span>
-          <strong class="stat-value">${formatHours(month.total)}<small>h</small></strong>
+          <span class="stat-label">今日工时</span>
+          <strong class="stat-value">${formatHours(todayTotal)}<small>h</small></strong>
         </div>
         <div class="stat">
           <span class="stat-label">进行中项目</span>
           <strong class="stat-value">${summary.ongoing}<small>个</small></strong>
         </div>
       </section>`;
+    const preview = projectHours.items.length
+      ? renderPeriodProjects(projectHours.items, periodSummary.total)
+      : '';
+    const cards = groups.length
+      ? groups.map(group => renderDateCard(group, today)).join('')
+      : `<section class="card empty-state is-compact period-empty">
+           <h3>这个周期还没有工时</h3>
+           <p>可以看看其他周期，或者回到今天开始记录。</p>
+           <button class="btn btn-primary btn-small" type="button" data-action="period-today">${icon('clock')}回到今天</button>
+         </section>`;
 
     return `
       ${head}
       ${tip}
+      ${periodBar}
       ${stats}
-      <div class="date-list">${groups.map(group => renderDateCard(group, today)).join('')}</div>`;
+      ${preview}
+      <div class="date-list">${cards}</div>`;
+  }
+
+  function renderCalendarPage(today) {
+    const period = getDisplayedPeriod(today, 'calendar');
+    const range = period.range;
+    const periodSummary = C.summarizePeriod(state.entries, range.start, range.end);
+    const projectHours = C.projectHoursInRange(state.projects, state.entries, range.start, range.end);
+    const headRight = period.current
+      ? `<div class="page-mark" aria-hidden="true">${icon('clock')}</div>`
+      : `<button class="page-today-btn" type="button" data-action="period-today" aria-label="回到今天">今天</button>`;
+    const head = `
+      <header class="page-head">
+        <div class="page-head-main">
+          <p class="eyebrow">按日预览</p>
+          <h1 class="page-title">工时日历</h1>
+          <p class="page-sub">${esc(C.formatDateCN(today, { includeYear: false, includeWeekday: true }))}</p>
+        </div>
+        ${headRight}
+      </header>`;
+
+    if (!state.projects.length) {
+      return `
+        ${head}
+        <section class="card empty-state">
+          <div class="empty-icon" aria-hidden="true">${icon('calendar')}</div>
+          <h2>还没有项目</h2>
+          <p>先新建项目；日历会按日期显示工时，点某一天就能查看项目、子条目和工时明细。</p>
+          <button class="btn btn-primary" type="button" data-action="new-project">${icon('plus')}新建项目</button>
+        </section>`;
+    }
+
+    const periodBar = renderPeriodBar(period, today);
+    const calendar = renderCalendar(period, today, periodSummary);
+    const preview = projectHours.items.length
+      ? renderPeriodProjects(projectHours.items, periodSummary.total)
+      : '';
+
+    return `
+      ${head}
+      ${periodBar}
+      ${calendar}
+      ${preview}`;
+  }
+
+  function renderPeriodBar(period, today) {
+    const mode = period.mode;
+    const range = period.range;
+    const prevLabel = mode === 'week' ? '上一周' : '上个月';
+    const nextLabel = mode === 'week' ? '下一周' : '下个月';
+    return `
+      <div class="period-bar" role="group" aria-label="工时周期">
+        <div class="period-tabs" role="group" aria-label="周期长度">
+          <button class="period-tab${mode === 'week' ? ' is-active' : ''}" type="button" data-action="set-period" data-period="week" aria-pressed="${mode === 'week'}" title="按周查看（7日）">7日</button>
+          <button class="period-tab${mode === 'month' ? ' is-active' : ''}" type="button" data-action="set-period" data-period="month" aria-pressed="${mode === 'month'}" title="按月查看（30日，当月）">30日</button>
+        </div>
+        <div class="period-nav">
+          <button class="icon-btn period-arrow" type="button" data-action="period-prev" aria-label="${prevLabel}">${icon('chevron-left')}</button>
+          <div class="period-range" title="${esc(periodRangeTitle(range))}">
+            ${period.current ? `<span class="period-current">${mode === 'week' ? '本周' : '当月'}</span>` : ''}
+            <strong>${esc(periodRangeLabel(range, today))}</strong>
+          </div>
+          <button class="icon-btn period-arrow" type="button" data-action="period-next" aria-label="${nextLabel}">${icon('chevron-right')}</button>
+        </div>
+      </div>`;
+  }
+
+  function renderPeriodProjects(items, total) {
+    const max = items.reduce((highest, item) => Math.max(highest, item.hours), 0) || 1;
+    return `
+      <section class="card period-projects" aria-label="项目工时分布">
+        <div class="period-projects-head">
+          <h2>项目工时</h2>
+          <span>本期 ${formatHours(total)}h · ${items.length} 个项目</span>
+        </div>
+        <div class="period-projects-list">
+          ${items.map(item => {
+            const width = Math.max(4, Math.round((item.hours / max) * 100));
+            const label = `打开项目 ${item.project.name}，本期 ${formatHours(item.hours)} 小时`;
+            return `
+              <button class="period-project-row" type="button" data-action="open-project" data-project-id="${esc(item.project.id)}" aria-label="${esc(label)}">
+                <span class="period-project-name"><span class="project-group-dot" style="--mark:${esc(item.project.color)}"></span>${esc(item.project.name)}</span>
+                <span class="period-project-track"><span style="width:${width}%;background:${esc(item.project.color)}"></span></span>
+                <span class="period-project-hours">${formatHours(item.hours)}h</span>
+              </button>`;
+          }).join('')}
+        </div>
+      </section>`;
+  }
+
+  function hoursByDateMap() {
+    const totals = new Map();
+    for (const entry of state.entries) {
+      if (!entry || !C.isValidDateString(entry.date)) continue;
+      const hours = Number(entry.hours);
+      if (!Number.isFinite(hours) || hours <= 0) continue;
+      totals.set(entry.date, C.round2((totals.get(entry.date) || 0) + hours));
+    }
+    return totals;
+  }
+
+  function buildCalendarCells(period) {
+    const range = period.range;
+    if (period.mode === 'week') {
+      return Array.from({ length: 7 }, (_, index) => ({
+        date: C.addDays(range.start, index),
+        inPeriod: true
+      }));
+    }
+    const dayCount = C.diffDays(range.start, range.end) + 1;
+    const leading = C.weekdayMondayFirst(range.start);
+    const cellCount = Math.ceil((leading + dayCount) / 7) * 7;
+    const gridStart = C.addDays(range.start, -leading);
+    return Array.from({ length: cellCount }, (_, index) => {
+      const date = C.addDays(gridStart, index);
+      return { date, inPeriod: C.isDateInRange(date, range.start, range.end) };
+    });
+  }
+
+  function renderCalendar(period, today, periodSummary) {
+    const totals = hoursByDateMap();
+    const cells = buildCalendarCells(period);
+    const projectIds = new Set(periodSummary.entries.map(entry => entry.projectId));
+    const meta = periodSummary.count
+      ? `${periodSummary.days} 天有记录 · ${projectIds.size} 个项目`
+      : '还没有记录';
+    return `
+      <section class="card calendar-card" aria-label="工时日历">
+        <div class="calendar-head">
+          <div class="calendar-head-main">
+            <span class="calendar-head-label">本期工时</span>
+            <strong class="calendar-head-value">${formatHours(periodSummary.total)}<small>h</small></strong>
+          </div>
+          <span class="calendar-head-meta">${esc(meta)}</span>
+        </div>
+        <div class="calendar-weekdays" aria-hidden="true">
+          <span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span><span>日</span>
+        </div>
+        <div class="calendar-grid${period.mode === 'week' ? ' is-week' : ''}" role="group" aria-label="${period.mode === 'week' ? '本周工时日历' : '当月工时日历'}">
+          ${cells.map(cell => renderCalendarCell(cell, today, totals.get(cell.date) || 0)).join('')}
+        </div>
+        <p class="calendar-hint">点日期查看当天明细</p>
+      </section>`;
+  }
+
+  function renderCalendarCell(cell, today, total) {
+    const isToday = cell.date === today;
+    const isFuture = cell.date > today;
+    const hasHours = total > 0;
+    const classes = ['calendar-day'];
+    if (isToday) classes.push('is-today');
+    if (isFuture) classes.push('is-future');
+    if (hasHours) classes.push('has-hours');
+    if (!cell.inPeriod) classes.push('is-outside');
+    const dateLabel = C.formatDateCN(cell.date, { includeWeekday: true });
+    const aria = `${dateLabel}，${hasHours ? `已填 ${formatHours(total)} 小时` : '还没有记录'}`;
+    return `
+      <button class="${classes.join(' ')}" type="button" data-action="open-day" data-date="${esc(cell.date)}" aria-label="${esc(aria)}">
+        <span class="calendar-day-num">${Number(cell.date.slice(8, 10))}</span>
+        <span class="calendar-day-hours">${hasHours ? `${formatHours(total)}h` : ''}</span>
+      </button>`;
+  }
+
+  function groupEntriesByProject(entries) {
+    const groups = [];
+    const index = new Map();
+    for (const entry of entries || []) {
+      const project = findProject(entry.projectId);
+      if (!project) continue;
+      let item = index.get(project.id);
+      if (!item) {
+        item = { project, entries: [] };
+        index.set(project.id, item);
+        groups.push(item);
+      }
+      item.entries.push(entry);
+    }
+    return groups;
   }
 
   function renderDateCard(group, today) {
     const isToday = group.date === today;
+    const isFuture = group.date > today;
     const parts = group.date.split('-');
     const total = group.total;
     const entries = group.entries;
@@ -493,31 +821,20 @@
           <button class="btn btn-soft btn-small" type="button" data-action="open-entry" data-date="${esc(group.date)}">${icon('plus')}记一笔</button>
         </div>`;
     } else {
-      const groups = [];
-      const index = new Map();
-      for (const entry of entries) {
-        const project = findProject(entry.projectId);
-        if (!project) continue;
-        let item = index.get(project.id);
-        if (!item) {
-          item = { project, entries: [] };
-          index.set(project.id, item);
-          groups.push(item);
-        }
-        item.entries.push(entry);
-      }
-      body = groups.map(item => renderDateProjectGroup(item.project, item.entries)).join('');
+      body = groupEntriesByProject(entries)
+        .map(item => renderDateProjectGroup(item.project, item.entries))
+        .join('');
     }
 
     return `
-      <section class="card date-card${isToday ? ' is-today' : ''}" aria-label="${esc(dateLabel)}的工时记录">
+      <section class="card date-card${isToday ? ' is-today' : ''}${isFuture ? ' is-future' : ''}" aria-label="${esc(dateLabel)}的工时记录">
         <header class="date-head">
           <div class="date-badge" aria-hidden="true">
             <strong>${Number(parts[2])}</strong>
             <small>${Number(parts[1])}月</small>
           </div>
           <div class="date-info">
-            <h2 class="date-title">${esc(C.formatDateCompact(group.date, today))}${isToday ? '<span class="today-pill">今天</span>' : ''}</h2>
+            <h2 class="date-title">${esc(C.formatDateCompact(group.date, today))}${isToday ? '<span class="today-pill">今天</span>' : (isFuture ? '<span class="today-pill future-pill">未来</span>' : '')}</h2>
             <p class="date-sub">${esc(weekday)}${entries.length ? ` · ${entries.length} 条记录` : ''}</p>
           </div>
           <div class="date-head-right">
@@ -562,6 +879,77 @@
         </span>
         <span class="entry-hours">${formatHours(entry.hours)}h</span>
       </button>`;
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* Day detail                                                          */
+  /* ------------------------------------------------------------------ */
+
+  function renderDayNotFound() {
+    return `
+      <div class="detail-topbar">
+        <button class="back-btn" type="button" data-action="go-calendar">${icon('chevron-left')}日历</button>
+      </div>
+      <section class="card empty-state">
+        <div class="empty-icon" aria-hidden="true">${icon('calendar')}</div>
+        <h2>日期无法识别</h2>
+        <p>请回到日历重新选择日期。</p>
+        <button class="btn btn-primary" type="button" data-action="go-calendar">返回日历</button>
+      </section>`;
+  }
+
+  function renderDayPage(date, today) {
+    const entries = C.entriesForDate(state.entries, date);
+    const groups = groupEntriesByProject(entries);
+    const total = C.sumEntryHours(entries);
+    const year = date.slice(0, 4);
+    const month = Number(date.slice(5, 7));
+    const day = Number(date.slice(8, 10));
+    const isToday = date === today;
+    const isFuture = date > today;
+    const pill = isToday
+      ? '<span class="today-pill">今天</span>'
+      : (isFuture ? '<span class="today-pill future-pill">未来</span>' : '');
+    const detail = entries.length
+      ? `<div class="card day-detail-card">${groups.map(item => renderDateProjectGroup(item.project, item.entries)).join('')}</div>`
+      : `<section class="card empty-state is-compact day-empty-state">
+           <h3>这一天还没有工时记录</h3>
+           <p>点上方「记一笔工时」，添加当天的项目、子条目和工时。</p>
+         </section>`;
+
+    return `
+      <div class="detail-topbar">
+        <button class="back-btn" type="button" data-action="go-calendar">${icon('chevron-left')}日历</button>
+      </div>
+
+      <article class="card day-hero">
+        <div class="day-hero-head">
+          <div class="date-badge day-badge" aria-hidden="true">
+            <strong>${day}</strong>
+            <small>${month}月</small>
+          </div>
+          <div class="day-hero-main">
+            <p class="eyebrow">${esc(year)}年</p>
+            <h1 class="day-title">${month}月${day}日<span class="day-weekday">${esc(C.weekdayCN(date))}</span></h1>
+            ${pill ? `<div class="badge-row">${pill}</div>` : ''}
+          </div>
+        </div>
+        <div class="day-hero-summary">
+          <div class="day-total">
+            <span>当天合计</span>
+            <strong>${formatHours(total)}<small>h</small></strong>
+          </div>
+          <span class="day-count">${entries.length ? `${groups.length} 个项目 · ${entries.length} 条记录` : '还没有记录'}</span>
+        </div>
+        <div class="day-actions">
+          <button class="btn btn-primary" type="button" data-action="open-entry" data-date="${esc(date)}">${icon('plus')}记一笔工时</button>
+        </div>
+      </article>
+
+      <div class="section-head">
+        <h2>当天明细</h2>
+      </div>
+      ${detail}`;
   }
 
   /* ------------------------------------------------------------------ */
@@ -620,10 +1008,10 @@
     const dateBits = [];
     if (project.startDate) dateBits.push(`<span>开始 ${esc(dateShortSmart(project.startDate, today))}</span>`);
     if (project.dueDate) {
-      const overdue = !project.completedDate && project.dueDate < today;
+      const overdue = !C.isCompleted(project) && project.dueDate < today;
       dateBits.push(`<span class="${overdue ? 'is-overdue' : ''}">计划完成 ${esc(dateShortSmart(project.dueDate, today))}</span>`);
     }
-    if (project.completedDate) dateBits.push(`<span>完成 ${esc(dateShortSmart(project.completedDate, today))}</span>`);
+    if (project.completedDate) dateBits.push(`<span>完成日期 ${esc(dateShortSmart(project.completedDate, today))}</span>`);
     if (!dateBits.length) dateBits.push('<span>未设置开始和完成日期</span>');
 
     const aria = `打开项目 ${project.name}，计划 ${formatHours(stats.planned)} 小时，已用 ${formatHours(stats.actual)} 小时，剩余 ${formatHours(stats.remaining)} 小时`;
@@ -685,7 +1073,7 @@
     const recent = projectEntries.slice(0, 8);
 
     let deadlineHTML = '';
-    if (!project.completedDate && project.dueDate) {
+    if (!C.isCompleted(project) && project.dueDate) {
       const days = C.diffDays(today, project.dueDate);
       if (days !== null) {
         if (days < 0) {
@@ -698,7 +1086,7 @@
       }
     }
 
-    const dueOverdue = !project.completedDate && project.dueDate && project.dueDate < today;
+    const dueOverdue = !C.isCompleted(project) && project.dueDate && project.dueDate < today;
     const subitemsHTML = project.subitems.length
       ? `<div class="subitem-list">${project.subitems.map(sub => renderSubitemCard(project, sub, today)).join('')}</div>`
       : `<section class="card empty-state is-compact">
@@ -758,21 +1146,21 @@
         <div class="detail-meta-grid">
           <div class="detail-meta">
             <span>开始</span>
-            <strong class="${project.startDate ? '' : 'is-muted'}">${project.startDate ? esc(C.formatDateCompact(project.startDate, today)) : '未设置'}</strong>
+            <strong class="${project.startDate ? '' : 'is-muted'}">${project.startDate ? esc(dateMetaSmart(project.startDate, today)) : '未设置'}</strong>
           </div>
           <div class="detail-meta">
             <span>计划完成</span>
-            <strong class="${project.dueDate ? (dueOverdue ? 'is-overdue' : '') : 'is-muted'}">${project.dueDate ? esc(C.formatDateCompact(project.dueDate, today)) : '未设置'}</strong>
+            <strong class="${project.dueDate ? (dueOverdue ? 'is-overdue' : '') : 'is-muted'}">${project.dueDate ? esc(dateMetaSmart(project.dueDate, today)) : '未设置'}</strong>
           </div>
           <div class="detail-meta">
-            <span>实际完成</span>
-            <strong class="${project.completedDate ? '' : 'is-muted'}">${project.completedDate ? esc(C.formatDateCompact(project.completedDate, today)) : '未完成'}</strong>
+            <span>完成日期</span>
+            <strong class="${project.completedDate ? '' : 'is-muted'}">${project.completedDate ? esc(dateMetaSmart(project.completedDate, today)) : '未设置'}</strong>
           </div>
         </div>
 
         <div class="detail-actions">
           <button class="btn btn-primary" type="button" data-action="open-entry" data-project-id="${esc(project.id)}" data-date="${today}">${icon('plus')}记工时</button>
-          <button class="btn btn-secondary" type="button" data-action="toggle-project-done" data-project-id="${esc(project.id)}">${icon(project.completedDate ? 'clock' : 'check')}${project.completedDate ? '重新开启' : '标记完成'}</button>
+          <button class="btn btn-secondary" type="button" data-action="toggle-project-done" data-project-id="${esc(project.id)}">${icon(C.isCompleted(project) ? 'clock' : 'check')}${C.isCompleted(project) ? '重新开启' : '标记完成'}</button>
         </div>
       </article>
 
@@ -801,10 +1189,10 @@
     const dateBits = [];
     if (subitem.startDate) dateBits.push(`开始 ${esc(dateShortSmart(subitem.startDate, today))}`);
     if (subitem.dueDate) {
-      const overdue = !subitem.completedDate && subitem.dueDate < today;
+      const overdue = !C.isCompleted(subitem) && subitem.dueDate < today;
       dateBits.push(`<span class="${overdue ? 'is-overdue' : ''}">计划完成 ${esc(dateShortSmart(subitem.dueDate, today))}</span>`);
     }
-    if (subitem.completedDate) dateBits.push(`完成 ${esc(dateShortSmart(subitem.completedDate, today))}`);
+    if (subitem.completedDate) dateBits.push(`完成日期 ${esc(dateShortSmart(subitem.completedDate, today))}`);
     const datesText = dateBits.length ? dateBits.join(' · ') : '尚未设置日期';
     const editLabel = `编辑子条目 ${title}，计划 ${formatHours(stats.planned)} 小时，已用 ${formatHours(stats.actual)} 小时，剩余 ${formatHours(stats.remaining)} 小时，状态${status.label}`;
 
@@ -827,7 +1215,7 @@
           <span class="subitem-dates">${datesText}</span>
           <div class="subitem-actions">
             <button class="btn btn-soft btn-small" type="button" data-action="open-entry" data-project-id="${esc(project.id)}" data-subitem-id="${esc(subitem.id)}" data-date="${today}">${icon('plus')}记工时</button>
-            <button class="btn btn-small toggle-done-btn${subitem.completedDate ? ' is-done' : ''}" type="button" data-action="toggle-subitem-done" data-project-id="${esc(project.id)}" data-subitem-id="${esc(subitem.id)}" aria-label="${subitem.completedDate ? '重新开启' : '标记完成'}子条目 ${esc(title)}" title="${subitem.completedDate ? '重新开启' : '标记完成'}">${icon('check')}</button>
+            <button class="btn btn-small toggle-done-btn${C.isCompleted(subitem) ? ' is-done' : ''}" type="button" data-action="toggle-subitem-done" data-project-id="${esc(project.id)}" data-subitem-id="${esc(subitem.id)}" aria-label="${C.isCompleted(subitem) ? '重新开启' : '标记完成'}子条目 ${esc(title)}" title="${C.isCompleted(subitem) ? '重新开启' : '标记完成'}">${icon('check')}</button>
           </div>
         </div>
       </article>`;
@@ -931,7 +1319,10 @@
             <p><strong>项目已用工时</strong> = 项目整体直记的工时 + 该项目所有子条目的工时。</p>
             <p><strong>子条目已用工时</strong> = 该子条目下所有日期的工时之和。</p>
             <p><strong>剩余工时</strong> = 计划工时 − 已用工时；超出计划时会显示为负数。</p>
+            <p>未来日期记录的工时同样计入已用工时和剩余工时；日期页可以按 7 日（周）或 30 日（当月）查看项目工时。</p>
+            <p>日期页按周期用卡片列出工时；日历页用月历/周历查看每天的工时，点日期可以看当天的项目、条目和备注。</p>
             <p>项目计划工时是项目的总预算，<strong>不会</strong>自动用子条目计划相加。子条目计划只用于拆分跟踪。</p>
+            <p>项目完成状态由你手动确认；完成日期可以留空或选择未来日期，填写日期不会自动完成项目。</p>
           </div>
         </section>
 
@@ -1024,8 +1415,8 @@
           <div class="form-error" role="alert"></div>
 
           <div class="field">
-            <label class="field-label" for="entry-date">日期 <span class="required">*</span></label>
-            <input class="input" id="entry-date" name="date" type="date" value="${esc(initialDate)}" max="${today}" required>
+            <label class="field-label" for="entry-date">日期 <span class="required">*</span><span class="field-hint">可选未来日期</span></label>
+            <input class="input" id="entry-date" name="date" type="date" value="${esc(initialDate)}" required>
           </div>
 
           <div class="field">
@@ -1119,7 +1510,6 @@
           event.preventDefault();
           clearError();
 
-          const entryToday = C.todayString();
           const date = dateInput.value;
           const projectId = projectSelect.value;
           const selectedProject = findProject(projectId);
@@ -1129,7 +1519,6 @@
           const note = noteInput.value.trim();
 
           if (!C.isValidDateString(date)) return showError('请选择日期。', dateInput);
-          if (date > entryToday) return showError('日期不能晚于今天。', dateInput);
           if (!selectedProject) return showError('请选择项目。', projectSelect);
           if (!rawHours || !Number.isFinite(Number(rawHours)) || hours <= 0) return showError('请输入大于 0 的工时，例如 1.5。', hoursInput);
           if (hours > 24) return showError('单条记录的工时不能超过 24 小时。', hoursInput);
@@ -1206,6 +1595,7 @@
       startDate: today,
       dueDate: '',
       completedDate: '',
+      completed: false,
       note: '',
       subitems: []
     };
@@ -1248,8 +1638,9 @@
           </div>
 
           <div class="field">
-            <label class="field-label" for="project-completed">实际完成日期 <span class="field-hint">未完成请留空</span></label>
-            <input class="input" id="project-completed" name="completedDate" type="date" value="${esc(project.completedDate || '')}" max="${today}">
+            <label class="field-label" for="project-completed">完成日期 <span class="field-hint">可留空，可选未来日期</span></label>
+            <input class="input" id="project-completed" name="completedDate" type="date" value="${esc(project.completedDate || '')}">
+            <span class="field-help">填写日期不会自动完成项目；完成状态请在项目详情手动确认。</span>
           </div>
 
           ${editing ? '' : `
@@ -1311,7 +1702,6 @@
           event.preventDefault();
           clearError();
 
-          const submitToday = C.todayString();
           const name = nameInput.value.trim();
           const rawPlanned = String(plannedInput.value || '').trim();
           const plannedHours = C.round2(rawPlanned);
@@ -1325,10 +1715,9 @@
           if (plannedHours > 100000) return showError('计划工时看起来太大了，请检查输入。', plannedInput);
           if (startDate && !C.isValidDateString(startDate)) return showError('开始日期格式不正确。', startInput);
           if (dueDate && !C.isValidDateString(dueDate)) return showError('计划完成日期格式不正确。', dueInput);
-          if (completedDate && !C.isValidDateString(completedDate)) return showError('实际完成日期格式不正确。', completedInput);
+          if (completedDate && !C.isValidDateString(completedDate)) return showError('完成日期格式不正确。', completedInput);
           if (startDate && dueDate && dueDate < startDate) return showError('计划完成日期不能早于开始日期。', dueInput);
-          if (startDate && completedDate && completedDate < startDate) return showError('实际完成日期不能早于开始日期。', completedInput);
-          if (completedDate && completedDate > submitToday) return showError('实际完成日期不能晚于今天。', completedInput);
+          if (startDate && completedDate && completedDate < startDate) return showError('完成日期不能早于开始日期。', completedInput);
 
           let subPlans = null;
           if (!editing) {
@@ -1364,6 +1753,7 @@
             startDate,
             dueDate,
             completedDate,
+            completed: false,
             note,
             color: C.pickProjectColor(state.projects),
             subitems: C.defaultSubitems(subPlans),
@@ -1425,8 +1815,6 @@
       showToast('没有找到这个子条目');
       return;
     }
-    const today = C.todayString();
-
     let defaultKind = 'Program';
     if (!editing) {
       const missing = C.KINDS.find(kind => !project.subitems.some(sub => sub.kind === kind.id));
@@ -1439,6 +1827,7 @@
       startDate: '',
       dueDate: '',
       completedDate: '',
+      completed: false,
       note: ''
     };
 
@@ -1460,8 +1849,8 @@
 
           <div class="field">
             <label class="field-label" for="subitem-name">名称 <span class="field-hint">可选</span></label>
-            <input class="input" id="subitem-name" name="name" type="text" maxlength="40" value="${editing && editing.name !== kindInfo(editing.kind).label ? esc(editing.name) : ''}" placeholder="例如：数据库设计" autocomplete="off">
-            <span class="field-hint" style="text-align:left">留空则会使用类型名称（如 Program）。</span>
+            <input class="input" id="subitem-name" name="name" type="text" maxlength="40" value="${editing && editing.name !== kindInfo(editing.kind).label ? esc(editing.name) : ''}" placeholder="例如：总体方案" autocomplete="off">
+            <span class="field-help">留空则会使用类型名称（如 Program）。</span>
           </div>
 
           <div class="field">
@@ -1484,8 +1873,9 @@
           </div>
 
           <div class="field">
-            <label class="field-label" for="subitem-completed">实际完成日期 <span class="field-hint">未完成请留空</span></label>
-            <input class="input" id="subitem-completed" name="completedDate" type="date" value="${esc(subitem.completedDate || '')}" max="${today}">
+            <label class="field-label" for="subitem-completed">完成日期 <span class="field-hint">可留空，可选未来日期</span></label>
+            <input class="input" id="subitem-completed" name="completedDate" type="date" value="${esc(subitem.completedDate || '')}">
+            <span class="field-help">填写日期不会自动完成子条目；完成状态请用子条目右侧的 ✓ 手动切换。</span>
           </div>
 
           <div class="field">
@@ -1529,7 +1919,6 @@
           event.preventDefault();
           clearError();
 
-          const submitToday = C.todayString();
           const kindInput = form.querySelector('input[name="kind"]:checked');
           const kind = kindInput ? kindInput.value : 'Program';
           if (!C.KIND_BY_ID[kind]) return showError('请选择子条目类型。');
@@ -1548,10 +1937,9 @@
           if (plannedHours > 100000) return showError('计划工时看起来太大了，请检查输入。', form.elements.plannedHours);
           if (startDate && !C.isValidDateString(startDate)) return showError('开始日期格式不正确。', form.elements.startDate);
           if (dueDate && !C.isValidDateString(dueDate)) return showError('计划完成日期格式不正确。', form.elements.dueDate);
-          if (completedDate && !C.isValidDateString(completedDate)) return showError('实际完成日期格式不正确。', form.elements.completedDate);
+          if (completedDate && !C.isValidDateString(completedDate)) return showError('完成日期格式不正确。', form.elements.completedDate);
           if (startDate && dueDate && dueDate < startDate) return showError('计划完成日期不能早于开始日期。', form.elements.dueDate);
-          if (startDate && completedDate && completedDate < startDate) return showError('实际完成日期不能早于开始日期。', form.elements.completedDate);
-          if (completedDate && completedDate > submitToday) return showError('实际完成日期不能晚于今天。', form.elements.completedDate);
+          if (startDate && completedDate && completedDate < startDate) return showError('完成日期不能早于开始日期。', form.elements.completedDate);
 
           if (editing) {
             editing.kind = kind;
@@ -1570,6 +1958,7 @@
               startDate,
               dueDate,
               completedDate,
+              completed: false,
               note
             });
           }
@@ -1615,22 +2004,22 @@
   async function toggleProjectDone(projectId) {
     const project = findProject(projectId);
     if (!project) return;
-    if (project.completedDate) {
+    if (C.isCompleted(project)) {
       const ok = await confirmAction({
         title: '重新开启项目？',
-        message: `「${project.name}」会恢复为进行中，实际完成日期将被清除。`,
+        message: `「${project.name}」会恢复为进行中，完成日期不会改变。`,
         confirmText: '重新开启',
         cancelText: '取消',
         danger: false,
         icon: 'clock'
       });
       if (!ok) return;
-      project.completedDate = '';
+      project.completed = false;
       const saved = saveState();
       render();
       if (saved) showToast('项目已重新开启');
     } else {
-      project.completedDate = C.todayString();
+      project.completed = true;
       const saved = saveState();
       render();
       if (saved) showToast('项目已标记为完成');
@@ -1641,10 +2030,10 @@
     const project = findProject(projectId);
     const subitem = project && project.subitems.find(sub => sub.id === subitemId);
     if (!project || !subitem) return;
-    subitem.completedDate = subitem.completedDate ? '' : C.todayString();
+    subitem.completed = !C.isCompleted(subitem);
     const saved = saveState();
     render();
-    if (saved) showToast(subitem.completedDate ? '子条目已标记完成' : '子条目已重新开启');
+    if (saved) showToast(subitem.completed ? '子条目已标记完成' : '子条目已重新开启');
   }
 
   /* ------------------------------------------------------------------ */
@@ -1781,6 +2170,8 @@
     if (!ok) return;
     closeSheet();
     state = C.emptyState();
+    ui.dateAnchor = null;
+    ui.calendarAnchor = null;
     const saved = saveState();
     navigateTo('#/dates');
     if (location.hash === '#/dates') render();
@@ -1822,6 +2213,37 @@
 
     if (action === 'edit-entry') {
       openEntrySheet({ entryId: target.dataset.entryId });
+      return;
+    }
+
+    if (action === 'open-day') {
+      const date = target.dataset.date || '';
+      if (C.isValidDateString(date)) navigateTo(`#/day/${date}`);
+      return;
+    }
+
+    if (action === 'go-calendar') {
+      navigateTo('#/calendar');
+      return;
+    }
+
+    if (action === 'set-period') {
+      setPeriodMode(target.dataset.period, periodPageForRoute(parseRoute()));
+      return;
+    }
+
+    if (action === 'period-prev') {
+      shiftPeriod(-1, periodPageForRoute(parseRoute()));
+      return;
+    }
+
+    if (action === 'period-next') {
+      shiftPeriod(1, periodPageForRoute(parseRoute()));
+      return;
+    }
+
+    if (action === 'period-today') {
+      resetPeriod(periodPageForRoute(parseRoute()));
       return;
     }
 
@@ -1940,6 +2362,16 @@
   });
 
   window.addEventListener('storage', function (event) {
+    if (event.key === PERIOD_MODE_KEY) {
+      ui.dateMode = readDateMode();
+      if (!els.sheetRoot.childElementCount) render();
+      return;
+    }
+    if (event.key === CALENDAR_MODE_KEY) {
+      ui.calendarMode = readCalendarMode();
+      if (!els.sheetRoot.childElementCount) render();
+      return;
+    }
     if (event.key !== C.STORAGE_KEY) return;
     state = loadState();
     if (!els.sheetRoot.childElementCount) render();

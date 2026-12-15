@@ -26,8 +26,14 @@ function localDate(offsetDays = 0) {
   d.setDate(d.getDate() + offsetDays);
   return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
 }
+function addDaysString(value, offset) {
+  const [year, month, day] = value.split('-').map(Number);
+  const d = new Date(year, month - 1, day + offset);
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+}
 const TODAY = localDate(0);
-const YESTERDAY = localDate(-1);
+// A second day guaranteed to be in the same calendar month as today.
+const OTHER_DAY = Number(TODAY.slice(8, 10)) === 1 ? addDaysString(TODAY, 1) : addDaysString(TODAY, -1);
 const DUE = localDate(16);
 const monthDay = value => {
   const [, month, day] = value.split('-').map(Number);
@@ -132,6 +138,8 @@ try {
   await waitFor(`document.querySelector('#view .page-head')`, '重置后页面加载');
   await waitFor(`document.querySelector('#view .empty-state')`, '空状态');
   assert.equal(await evaluate(`document.querySelector('.page-title').textContent`), '工时记录');
+  assert.equal(await evaluate(`document.querySelectorAll('.tabbar .tab').length`), 4);
+  assert.equal(await evaluate(`document.querySelector('.tab[data-tab="dates"]').classList.contains('is-active')`), true);
   assert.equal(await evaluate(`Boolean(document.querySelector('.install-tip'))`), true, 'iPhone Safari 应显示添加到主屏幕提示');
   assert.equal(await evaluate(`document.documentElement.scrollWidth <= window.innerWidth + 1`), true, '页面不应横向溢出');
   await shot('01-date-empty.png');
@@ -204,19 +212,32 @@ try {
   assert.equal(await evaluate(`Array.from(document.querySelectorAll('.subitem-metrics'))[1].textContent.replace(/\\s+/g, ' ').trim()`), '计划 20h 已用 2.5h 剩余 17.5h');
   await shot('05-project-detail-after-entry.png');
 
-  console.log('4. add a direct entry for today');
+  console.log('4. verify the V1.1 date page and add a direct entry');
   await evaluate(`document.querySelector('[data-tab="dates"]').click(); true`);
   await waitFor(`document.querySelector('.date-card.is-today')`, '日期页');
+  assert.equal(await evaluate(`document.querySelector('.page-title').textContent`), '工时记录');
+  assert.equal(await evaluate(`document.querySelector('.period-tab[data-period="week"]').classList.contains('is-active')`), true, '日期页默认应为 7 日视图');
+  assert.equal(await evaluate(`document.querySelector('.period-current').textContent`), '本周');
+  assert.deepEqual(
+    await evaluate(`Array.from(document.querySelectorAll('.stat-label')).map(el => el.textContent.trim())`),
+    ['7日工时', '今日工时', '进行中项目']
+  );
+  assert.deepEqual(
+    await evaluate(`Array.from(document.querySelectorAll('.stat-card .stat-value')).map(el => el.textContent.trim())`),
+    ['2.5h', '2.5h', '1个']
+  );
   assert.equal(await evaluate(`document.querySelectorAll('.date-card').length`), 1);
-  assert.equal(await evaluate(`document.querySelector('.project-group-name').textContent`), '官网改版');
-  assert.equal(await evaluate(`document.querySelector('.hours-pill').textContent`), '2.5h');
-  await shot('06-date-with-entry.png');
+  assert.equal(await evaluate(`document.querySelector('.date-card.is-today .hours-pill').textContent`), '2.5h');
+  assert.equal(await evaluate(`document.querySelector('.date-card.is-today .project-group-name').textContent`), '官网改版');
+  assert.equal(await evaluate(`document.querySelector('.date-card.is-today .entry-row').textContent.includes('接口联调')`), true);
+  await shot('06-date-page.png');
 
   await evaluate(`document.querySelector('.date-card.is-today .date-add').click(); true`);
-  await waitFor(`document.querySelector('#entry-form')`, '今日记工时表单');
+  await waitFor(`document.querySelector('#entry-form')`, '日期页记工时表单');
   await evaluate(`(() => {
     const subitem = document.getElementById('entry-subitem');
     subitem.value = '';
+    subitem.dispatchEvent(new Event('change', { bubbles: true }));
     const hours = document.getElementById('entry-hours');
     hours.value = '1';
     hours.dispatchEvent(new Event('input', { bubbles: true }));
@@ -224,17 +245,46 @@ try {
     return true;
   })()`);
   await evaluate(`document.getElementById('entry-form').requestSubmit(); true`);
-  await waitFor(`!document.querySelector('#sheet-root .sheet')`, '今日直记表单关闭');
-  await waitFor(`document.querySelector('.hours-pill') && document.querySelector('.hours-pill').textContent === '3.5h'`, '今日合计更新');
+  await waitFor(`!document.querySelector('#sheet-root .sheet')`, '日期页记工时表单关闭');
+  await waitFor(`document.querySelector('.date-card.is-today .hours-pill').textContent === '3.5h'`, '日期页今日工时更新');
   assert.equal(await evaluate(`document.querySelectorAll('.date-card.is-today .entry-row').length`), 2);
+  await evaluate(`document.querySelector('.install-tip [data-action="dismiss-install-tip"]')?.click(); true`);
+  await shot('06b-date-page-two-entries.png');
 
-  console.log('5. add an entry for yesterday on DB');
-  await evaluate(`document.querySelector('#fab').click(); true`);
-  await waitFor(`document.querySelector('#entry-form')`, '昨天记工时表单');
+  console.log('4b. open the separate calendar page and a day detail');
+  await evaluate(`document.querySelector('[data-tab="calendar"]').click(); true`);
+  await waitFor(`document.querySelector('.calendar-card')`, '日历页');
+  assert.equal(await evaluate(`document.querySelector('.page-title').textContent`), '工时日历');
+  assert.equal(await evaluate(`document.querySelector('.tab[data-tab="calendar"]').classList.contains('is-active')`), true);
+  assert.equal(await evaluate(`document.querySelector('.period-tab[data-period="month"]').classList.contains('is-active')`), true, '日历页默认应显示当月');
+  assert.equal(await evaluate(`document.querySelector('.period-current').textContent`), '当月');
+  assert.equal(await evaluate(`document.querySelector('.calendar-day[data-date="${TODAY}"] .calendar-day-hours').textContent`), '3.5h');
+  assert.equal(await evaluate(`document.querySelector('.calendar-head-value').textContent.trim()`), '3.5h');
+  assert.equal(await evaluate(`document.querySelector('.calendar-head-meta').textContent.trim()`), '1 天有记录 · 1 个项目');
+  await shot('07-calendar-page.png');
+
+  await evaluate(`document.querySelector('.calendar-day[data-date="${TODAY}"]').click(); true`);
+  await waitFor(`document.querySelector('.day-hero') && location.hash === '#/day/${TODAY}'`, '日期详情页');
+  assert.ok((await evaluate(`document.querySelector('.day-title').textContent.replace(/\\s+/g, '')`)).startsWith(monthDay(TODAY)));
+  assert.equal(await evaluate(`document.querySelector('.tab[data-tab="calendar"]').classList.contains('is-active')`), true, '日期详情页应归属日历标签');
+  assert.equal(await evaluate(`document.querySelector('.day-total strong').textContent.trim()`), '3.5h');
+  assert.equal(await evaluate(`document.querySelector('.day-detail-card .project-group-name').textContent`), '官网改版');
+  assert.equal(await evaluate(`document.querySelectorAll('.day-detail-card .entry-row').length`), 2);
+  assert.equal(await evaluate(`Array.from(document.querySelectorAll('.day-detail-card .entry-note')).some(el => el.textContent.includes('需求沟通'))`), true);
+  assert.equal(await evaluate(`Array.from(document.querySelectorAll('.day-detail-card .entry-note')).some(el => el.textContent.includes('接口联调'))`), true);
+  await shot('07b-day-detail.png');
+  await evaluate(`document.querySelector('[data-action="go-calendar"]').click(); true`);
+  await waitFor(`document.querySelector('.calendar-card')`, '返回日历');
+
+  console.log('5. open an empty day, add DB work, then compare the date page');
+  await evaluate(`document.querySelector('.calendar-day[data-date="${OTHER_DAY}"]').click(); true`);
+  await waitFor(`document.querySelector('.day-hero') && location.hash === '#/day/${OTHER_DAY}'`, '空白日期详情页');
+  assert.equal(await evaluate(`Boolean(document.querySelector('.day-empty-state'))`), true);
+  assert.equal(await evaluate(`document.querySelector('.day-total strong').textContent.trim()`), '0h');
+  await evaluate(`document.querySelector('.day-actions [data-action="open-entry"]').click(); true`);
+  await waitFor(`document.querySelector('#entry-form')`, '另一日记工时表单');
+  assert.equal(await evaluate(`document.getElementById('entry-date').value`), OTHER_DAY);
   await evaluate(`(() => {
-    const date = document.getElementById('entry-date');
-    date.value = ${JSON.stringify(YESTERDAY)};
-    date.dispatchEvent(new Event('change', { bubbles: true }));
     const sel = document.getElementById('entry-subitem');
     const option = Array.from(sel.options).find(item => item.textContent.includes('DB'));
     sel.value = option.value;
@@ -242,27 +292,50 @@ try {
     const hours = document.getElementById('entry-hours');
     hours.value = '1.5';
     hours.dispatchEvent(new Event('input', { bubbles: true }));
-    document.getElementById('entry-note').value = '表结构设计';
+    document.getElementById('entry-note').value = 'Design Basis 梳理';
     return true;
   })()`);
   await evaluate(`document.getElementById('entry-form').requestSubmit(); true`);
-  await waitFor(`!document.querySelector('#sheet-root .sheet')`, '昨天记工时表单关闭');
-  await waitFor(`document.querySelectorAll('.date-card').length === 2`, '按日期分组');
+  await waitFor(`!document.querySelector('#sheet-root .sheet')`, '另一日详情记工时关闭');
+  await waitFor(`document.querySelector('.day-total strong').textContent.trim() === '1.5h'`, '空白日期工时更新');
+  assert.equal(await evaluate(`document.querySelector('.day-detail-card .entry-row .entry-name').textContent.trim()`), 'Design Basis');
+  assert.equal(await evaluate(`document.querySelector('.day-detail-card .entry-row').textContent.includes('Design Basis 梳理')`), true);
+  assert.equal(await evaluate(`document.querySelector('.day-detail-card .entry-row .kind-badge').textContent.trim()`), 'DB');
+  await shot('08-day-detail-db.png');
+  await evaluate(`document.querySelector('[data-action="go-calendar"]').click(); true`);
+  await waitFor(`document.querySelector('.calendar-card')`, '返回日历');
+  await waitFor(`document.querySelector('.calendar-day[data-date="${TODAY}"] .calendar-day-hours').textContent === '3.5h'`, '日历中的今日工时保持');
+  await waitFor(`document.querySelector('.calendar-day[data-date="${OTHER_DAY}"] .calendar-day-hours').textContent === '1.5h'`, '日历中的另一日工时更新');
+  assert.equal(await evaluate(`document.querySelector('.calendar-head-value').textContent.trim()`), '5h');
+  assert.equal(await evaluate(`document.querySelector('.calendar-head-meta').textContent.trim()`), '2 天有记录 · 1 个项目');
+  await shot('08b-calendar-two-days.png');
+
+  await evaluate(`document.querySelector('[data-tab="dates"]').click(); true`);
+  await waitFor(`document.querySelector('.date-card')`, '返回日期页');
+  await evaluate(`document.querySelector('.period-tab[data-period="month"]').click(); true`);
+  await waitFor(`document.querySelector('.period-tab[data-period="month"]').classList.contains('is-active')`, '日期页切到 30 日');
+  await waitFor(`document.querySelectorAll('.date-card').length === 2`, '日期页按日期列出两天');
   assert.deepEqual(
-    await evaluate(`Array.from(document.querySelectorAll('.date-title')).map(el => el.textContent.replace('今天', '').trim())`),
-    [monthDay(TODAY), monthDay(YESTERDAY)]
+    await evaluate(`Array.from(document.querySelectorAll('.date-title')).map(el => el.textContent.replace('今天', '').replace('未来', '').trim())`),
+    [monthDay(TODAY), monthDay(OTHER_DAY)]
   );
   assert.deepEqual(
     await evaluate(`Array.from(document.querySelectorAll('.date-card .hours-pill')).map(el => el.textContent)`),
     ['3.5h', '1.5h']
   );
-  await evaluate(`document.querySelector('.install-tip [data-action="dismiss-install-tip"]')?.click(); true`);
-  await shot('07-dates-two-days.png');
+  assert.equal(await evaluate(`Array.from(document.querySelectorAll('.date-card .entry-row')).some(el => el.textContent.includes('接口联调'))`), true);
+  assert.equal(await evaluate(`Boolean(document.querySelector('.calendar-card'))`), false, '日期页不应出现日历网格');
+  await shot('09-date-page-two-days.png');
 
   console.log('6. reload and verify persistence');
   await send('Page.reload', {});
-  await waitFor(`document.querySelectorAll('.date-card').length === 2`, '刷新后数据仍在');
-  assert.equal(await evaluate(`document.querySelectorAll('.date-card')[1].querySelector('.entry-row').textContent.includes('表结构设计')`), true);
+  await waitFor(`document.querySelectorAll('.date-card').length === 2`, '刷新后日期页仍在');
+  assert.equal(await evaluate(`document.querySelector('.period-tab[data-period="month"]').classList.contains('is-active')`), true);
+  assert.equal(await evaluate(`document.querySelectorAll('.date-card .hours-pill')[0].textContent`), '3.5h');
+  await evaluate(`document.querySelector('[data-tab="calendar"]').click(); true`);
+  await waitFor(`document.querySelector('.calendar-card')`, '刷新后日历仍在');
+  assert.equal(await evaluate(`document.querySelector('.calendar-day[data-date="${TODAY}"] .calendar-day-hours').textContent`), '3.5h');
+  assert.equal(await evaluate(`document.querySelector('.calendar-day[data-date="${OTHER_DAY}"] .calendar-day-hours').textContent`), '1.5h');
   assert.equal(await evaluate(`Boolean(document.querySelector('.install-tip'))`), false, '关闭安装提示后不再显示');
 
   console.log('7. projects tab summary');
@@ -316,7 +389,7 @@ try {
   await evaluate(`document.querySelector('[data-confirm="ok"]').click(); true`);
   await waitFor(`!document.querySelector('.confirm-card')`, '确认框关闭');
   await waitFor(`document.querySelector('.detail-title-main .status-chip').textContent.trim() === '进行中'`, '项目恢复进行中');
-  assert.equal(await evaluate(`document.querySelectorAll('.detail-meta strong')[2].textContent.trim()`), '未完成');
+  assert.equal(await evaluate(`document.querySelectorAll('.detail-meta strong')[2].textContent.trim()`), '未设置');
 
   console.log('9. edit project');
   await evaluate(`document.querySelector('.detail-topbar [data-action="edit-project"]').click(); true`);
@@ -407,11 +480,13 @@ try {
   await waitFor(`document.querySelectorAll('.detail-metric-value')[1].textContent.trim() === '5h'`, '删除子条目后项目工时回落');
   assert.equal(await evaluate(`localStorage.getItem('worklog.v1').includes('回归测试')`), false);
 
-  console.log('11. edit and delete daily entries');
-  await evaluate(`document.querySelector('[data-tab="dates"]').click(); true`);
-  await waitFor(`document.querySelector('.date-card.is-today')`, '返回日期页');
+  console.log('11. edit and delete entries from a date detail');
+  await evaluate(`document.querySelector('[data-tab="calendar"]').click(); true`);
+  await waitFor(`document.querySelector('.calendar-card')`, '返回日历');
+  await evaluate(`document.querySelector('.calendar-day[data-date="${TODAY}"]').click(); true`);
+  await waitFor(`document.querySelector('.day-hero')`, '今日详情');
   await evaluate(`(() => {
-    const row = Array.from(document.querySelectorAll('.entry-row')).find(item => item.textContent.includes('需求沟通'));
+    const row = Array.from(document.querySelectorAll('.day-detail-card .entry-row')).find(item => item.textContent.includes('需求沟通'));
     row.click();
     return true;
   })()`);
@@ -426,9 +501,9 @@ try {
   })()`);
   await evaluate(`document.getElementById('entry-form').requestSubmit(); true`);
   await waitFor(`!document.querySelector('#sheet-root .sheet')`, '工时编辑表单关闭');
-  await waitFor(`document.querySelector('.date-card.is-today .hours-pill').textContent === '4h'`, '今日工时更新为 4h');
+  await waitFor(`document.querySelector('.day-total strong').textContent.trim() === '4h'`, '当日工时更新为 4h');
 
-  await evaluate(`document.querySelector('.date-card.is-today .date-add').click(); true`);
+  await evaluate(`document.querySelector('.day-actions [data-action="open-entry"]').click(); true`);
   await waitFor(`document.querySelector('#entry-form')`, '临时工时表单');
   await evaluate(`(() => {
     const sel = document.getElementById('entry-subitem');
@@ -443,10 +518,10 @@ try {
   })()`);
   await evaluate(`document.getElementById('entry-form').requestSubmit(); true`);
   await waitFor(`!document.querySelector('#sheet-root .sheet')`, '临时工时表单关闭');
-  await waitFor(`document.querySelector('.date-card.is-today .hours-pill').textContent === '4.5h'`, '今日工时变为 4.5h');
+  await waitFor(`document.querySelector('.day-total strong').textContent.trim() === '4.5h'`, '当日工时变为 4.5h');
 
   await evaluate(`(() => {
-    const row = Array.from(document.querySelectorAll('.entry-row')).find(item => item.textContent.includes('临时记录'));
+    const row = Array.from(document.querySelectorAll('.day-detail-card .entry-row')).find(item => item.textContent.includes('临时记录'));
     row.click();
     return true;
   })()`);
@@ -456,10 +531,14 @@ try {
   assert.equal(await evaluate(`document.querySelector('.confirm-title').textContent`), '删除这条工时记录？');
   await evaluate(`document.querySelector('[data-confirm="ok"]').click(); true`);
   await waitFor(`!document.querySelector('.confirm-card') && !document.querySelector('#sheet-root .sheet')`, '删除工时完成');
-  await waitFor(`document.querySelector('.date-card.is-today .hours-pill').textContent === '4h'`, '今日工时回落为 4h');
-  assert.equal(await evaluate(`document.querySelectorAll('.date-card.is-today .entry-row').length`), 2);
+  await waitFor(`document.querySelector('.day-total strong').textContent.trim() === '4h'`, '当日工时回落为 4h');
+  assert.equal(await evaluate(`document.querySelectorAll('.day-detail-card .entry-row').length`), 2);
   await sleep(2600);
-  await shot('14-dates-after-edits.png');
+  await shot('14b-day-detail-after-edits.png');
+  await evaluate(`document.querySelector('[data-action="go-calendar"]').click(); true`);
+  await waitFor(`document.querySelector('.calendar-card')`, '返回日历');
+  await waitFor(`document.querySelector('.calendar-day[data-date="${TODAY}"] .calendar-day-hours').textContent === '4h'`, '日历中的今日工时更新为 4h');
+  await shot('14-calendar-after-edits.png');
 
   await evaluate(`document.querySelector('[data-tab="projects"]').click(); true`);
   await waitFor(`document.querySelector('.project-card')`, '项目列表');
@@ -531,10 +610,23 @@ try {
 
   await evaluate(`document.querySelector('[data-tab="dates"]').click(); true`);
   await waitFor(`document.querySelectorAll('.date-card').length === 2`, '恢复后日期页');
-  assert.equal(await evaluate(`document.querySelector('.date-card.is-today .hours-pill').textContent`), '4h');
-  assert.equal(await evaluate(`document.querySelector('.date-card.is-today .entry-note').textContent.includes('需求沟通与评审')`), true);
+  assert.equal(await evaluate(`document.querySelectorAll('.date-card .hours-pill')[0].textContent`), '4h');
+  assert.equal(await evaluate(`Array.from(document.querySelectorAll('.date-card .entry-note')).some(el => el.textContent.includes('需求沟通与评审'))`), true);
+  assert.equal(await evaluate(`Boolean(document.querySelector('.calendar-card'))`), false);
+  await shot('22a-restored-date-page.png');
+
+  await evaluate(`document.querySelector('[data-tab="calendar"]').click(); true`);
+  await waitFor(`document.querySelector('.calendar-card')`, '恢复后日历页');
+  assert.equal(await evaluate(`document.querySelector('.calendar-day[data-date="${TODAY}"] .calendar-day-hours').textContent`), '4h');
+  assert.equal(await evaluate(`document.querySelector('.calendar-day[data-date="${OTHER_DAY}"] .calendar-day-hours').textContent`), '1.5h');
+  await evaluate(`document.querySelector('.calendar-day[data-date="${TODAY}"]').click(); true`);
+  await waitFor(`document.querySelector('.day-hero')`, '恢复后今日详情');
+  assert.equal(await evaluate(`document.querySelector('.day-total strong').textContent.trim()`), '4h');
+  assert.equal(await evaluate(`Array.from(document.querySelectorAll('.day-detail-card .entry-note')).some(el => el.textContent.includes('需求沟通与评审'))`), true);
+  await evaluate(`document.querySelector('[data-action="go-calendar"]').click(); true`);
+  await waitFor(`document.querySelector('.calendar-card')`, '返回日历');
   await sleep(2600);
-  await shot('22-restored-dates.png');
+  await shot('22-restored-calendar.png');
 
   console.log('13. service worker and offline reload');
   const swState = await evaluate(`(async () => {
@@ -560,29 +652,31 @@ try {
   console.log('  service worker:', JSON.stringify(swState));
   assert.equal(swState.supported, true);
   assert.equal(swState.active, true);
-  assert.equal(swState.keys.includes('worklog-v1.0.0'), true, '离线缓存应使用当前缓存版本');
+  assert.equal(swState.keys.includes('worklog-v1.3.0'), true, '离线缓存应使用当前缓存版本');
   assert.ok(swState.cached >= 10, '离线缓存应包含应用资源');
   if (!swState.controller) {
     await send('Page.reload', {});
-    await waitFor(`document.querySelectorAll('.date-card').length === 2`, '重新加载以接管页面');
+    await waitFor(`document.querySelector('.calendar-card')`, '重新加载以接管页面');
     await waitFor(`navigator.serviceWorker.controller !== null`, 'Service Worker 接管页面');
   }
   await send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0, connectionType: 'none' });
   await send('Page.reload', {});
-  await waitFor(`document.querySelectorAll('.date-card').length === 2`, '离线刷新后页面仍可用', 10000);
-  assert.equal(await evaluate(`document.querySelector('.page-title').textContent`), '工时记录');
-  assert.equal(await evaluate(`document.querySelector('.date-card.is-today .hours-pill').textContent`), '4h');
+  await waitFor(`document.querySelector('.calendar-card')`, '离线刷新后页面仍可用', 10000);
+  assert.equal(await evaluate(`document.querySelector('.page-title').textContent`), '工时日历');
+  assert.equal(await evaluate(`document.querySelector('.calendar-day[data-date="${TODAY}"] .calendar-day-hours').textContent`), '4h');
   await shot('23-offline.png');
   await send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1, connectionType: 'wifi' });
   await send('Page.reload', {});
-  await waitFor(`document.querySelectorAll('.date-card').length === 2`, '恢复联网后页面加载');
+  await waitFor(`document.querySelector('.calendar-card')`, '恢复联网后页面加载');
 
   console.log('14. dark mode and narrow viewport');
   await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] });
   await sleep(150);
   assert.equal(await evaluate(`document.documentElement.scrollWidth <= window.innerWidth + 1`), true);
   await shot('24-date-dark.png');
-  await evaluate(`document.querySelector('.project-group-head').click(); true`);
+  await evaluate(`document.querySelector('[data-tab="projects"]').click(); true`);
+  await waitFor(`document.querySelector('.project-card')`, '暗色项目列表');
+  await evaluate(`document.querySelector('.project-card').click(); true`);
   await waitFor(`document.querySelector('.detail-hero')`, '暗色项目详情');
   await sleep(150);
   await shot('25-project-dark.png');

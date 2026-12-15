@@ -10,14 +10,14 @@
   'use strict';
 
   const APP_ID = 'worklog';
-  const VERSION = 1;
+  const VERSION = 2;
   const STORAGE_KEY = 'worklog.v1';
   const PALETTE = [
     '#2F6BFF', '#7C5CFF', '#E08A1E', '#12A594',
     '#E8589A', '#F0643C', '#1E9BE0', '#5E7CE2'
   ];
   const KINDS = [
-    { id: 'DB', label: 'DB', title: '数据库', color: '#2F6BFF' },
+    { id: 'DB', label: 'DB', title: 'Design Basis', color: '#2F6BFF' },
     { id: 'Program', label: 'Program', title: '程序', color: '#7C5CFF' },
     { id: 'Document', label: 'Document', title: '文档', color: '#D98218' }
   ];
@@ -113,6 +113,18 @@
     return dateToString(date);
   }
 
+  /** Add calendar months, clamping to the last day of a shorter month. */
+  function addMonths(dateString, amount) {
+    const date = parseDateString(dateString);
+    if (!date) return '';
+    const targetDay = date.getDate();
+    date.setDate(1);
+    date.setMonth(date.getMonth() + Number(amount || 0));
+    const lastDay = new Date(date.getFullYear(), date.getMonth() + 1, 0).getDate();
+    date.setDate(Math.min(targetDay, lastDay));
+    return dateToString(date);
+  }
+
   /** Whole calendar days from `from` to `to` (positive when `to` is later). */
   function diffDays(from, to) {
     const a = parseDateString(from);
@@ -126,6 +138,12 @@
   function weekdayCN(dateString) {
     const date = parseDateString(dateString);
     return date ? WEEKDAYS[date.getDay()] : '';
+  }
+
+  /** 0 = Monday … 6 = Sunday, used by the calendar grid. */
+  function weekdayMondayFirst(dateString) {
+    const date = parseDateString(dateString);
+    return date ? (date.getDay() + 6) % 7 : 0;
   }
 
   function formatDateCN(dateString, options = {}) {
@@ -171,6 +189,28 @@
     return `${date.getFullYear()}年${date.getMonth() + 1}月`;
   }
 
+  /**
+   * Calendar range for the date overview. Weeks run Monday–Sunday; months run
+   * from the 1st to the last day of the anchor's month.
+   */
+  function getPeriodRange(mode, anchorDate = todayString()) {
+    const anchor = isValidDateString(anchorDate) ? anchorDate : todayString();
+    const date = parseDateString(anchor);
+    if (mode === 'month') {
+      const start = `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-01`;
+      const end = dateToString(new Date(date.getFullYear(), date.getMonth() + 1, 0));
+      return { mode: 'month', anchor, start, end };
+    }
+    const offset = date.getDay() === 0 ? -6 : 1 - date.getDay();
+    const start = addDays(anchor, offset);
+    return { mode: 'week', anchor, start, end: addDays(start, 6) };
+  }
+
+  function isDateInRange(dateString, start, end) {
+    return isValidDateString(dateString) && isValidDateString(start) && isValidDateString(end)
+      && dateString >= start && dateString <= end;
+  }
+
   /* ------------------------------------------------------------------ */
   /* Data shape                                                          */
   /* ------------------------------------------------------------------ */
@@ -188,6 +228,7 @@
       startDate: '',
       dueDate: '',
       completedDate: '',
+      completed: false,
       note: ''
     }));
   }
@@ -221,6 +262,16 @@
     return Object.prototype.hasOwnProperty.call(KIND_BY_ID, value) ? value : 'Program';
   }
 
+  /**
+   * Manual completion flag. Backups made before the flag existed stored only
+   * a completion date, so a non-empty date keeps its old "done" meaning.
+   */
+  function isCompleted(item) {
+    if (!item || typeof item !== 'object') return false;
+    if (typeof item.completed === 'boolean') return item.completed;
+    return Boolean(cleanOptionalDate(item.completedDate));
+  }
+
   function normalizeSubitem(raw, projectId, index) {
     if (!raw || typeof raw !== 'object') return null;
     const kind = normalizeKind(raw.kind);
@@ -233,6 +284,7 @@
       startDate: cleanOptionalDate(raw.startDate),
       dueDate: cleanOptionalDate(raw.dueDate),
       completedDate: cleanOptionalDate(raw.completedDate),
+      completed: isCompleted(raw),
       note: cleanText(raw.note)
     };
   }
@@ -251,6 +303,7 @@
       startDate: cleanOptionalDate(raw.startDate),
       dueDate: cleanOptionalDate(raw.dueDate),
       completedDate: cleanOptionalDate(raw.completedDate),
+      completed: isCompleted(raw),
       note: cleanText(raw.note),
       color: normalizeColor(raw.color, PALETTE[index % PALETTE.length]),
       subitems,
@@ -362,7 +415,53 @@
     return sortEntriesNewestFirst((entries || []).filter(entry => entry.date === date));
   }
 
-  function groupEntriesByDate(entries, today = todayString()) {
+  function entriesInRange(entries, start, end) {
+    if (!isValidDateString(start) || !isValidDateString(end)) return [];
+    return (entries || []).filter(entry => entry && isDateInRange(entry.date, start, end));
+  }
+
+  function summarizePeriod(entries, start, end) {
+    const list = entriesInRange(entries, start, end);
+    const days = new Set();
+    let total = 0;
+    for (const entry of list) {
+      total += Number(entry.hours) || 0;
+      days.add(entry.date);
+    }
+    return {
+      start,
+      end,
+      entries: list,
+      total: round2(total),
+      count: list.length,
+      days: days.size
+    };
+  }
+
+  function projectHoursInRange(projects, entries, start, end) {
+    const list = entriesInRange(entries, start, end);
+    const totals = new Map();
+    let total = 0;
+    for (const entry of list) {
+      const hours = Number(entry.hours) || 0;
+      totals.set(entry.projectId, (totals.get(entry.projectId) || 0) + hours);
+      total += hours;
+    }
+    const items = (projects || [])
+      .map(project => ({
+        project,
+        hours: round2(totals.get(project.id) || 0)
+      }))
+      .filter(item => item.hours > 0)
+      .sort((a, b) => {
+        if (b.hours !== a.hours) return b.hours - a.hours;
+        return String(a.project.name).localeCompare(String(b.project.name), 'zh-Hans-CN');
+      });
+    return { items, total: round2(total) };
+  }
+
+  function groupEntriesByDate(entries, today = todayString(), options = {}) {
+    const includeToday = options.includeToday !== false;
     const groups = new Map();
     for (const entry of entries || []) {
       if (!groups.has(entry.date)) groups.set(entry.date, []);
@@ -375,18 +474,20 @@
     }));
     result.sort((a, b) => (a.date < b.date ? 1 : -1));
 
-    // Today's card is always first, even if future-dated imported entries exist.
-    const todayIndex = result.findIndex(group => group.date === today);
-    if (todayIndex > 0) {
-      const [todayGroup] = result.splice(todayIndex, 1);
-      result.unshift(todayGroup);
-    } else if (todayIndex === -1) {
-      result.push({ date: today, entries: [], total: 0 });
-      result.sort((a, b) => {
-        if (a.date === today) return -1;
-        if (b.date === today) return 1;
-        return a.date < b.date ? 1 : -1;
-      });
+    // Today's card is always first when it belongs to the displayed range.
+    if (includeToday) {
+      const todayIndex = result.findIndex(group => group.date === today);
+      if (todayIndex > 0) {
+        const [todayGroup] = result.splice(todayIndex, 1);
+        result.unshift(todayGroup);
+      } else if (todayIndex === -1) {
+        result.push({ date: today, entries: [], total: 0 });
+        result.sort((a, b) => {
+          if (a.date === today) return -1;
+          if (b.date === today) return 1;
+          return a.date < b.date ? 1 : -1;
+        });
+      }
     }
     return result;
   }
@@ -448,7 +549,7 @@
   }
 
   function getStatus(item, actual, today = todayString()) {
-    if (item && item.completedDate) return { key: 'done', label: '已完成' };
+    if (isCompleted(item)) return { key: 'done', label: '已完成' };
     if (actual > 0) {
       if (item && item.dueDate && item.dueDate < today) return { key: 'overdue', label: '已超期' };
       return { key: 'active', label: '进行中' };
@@ -562,14 +663,18 @@
     todayString,
     isValidDateString,
     addDays,
+    addMonths,
     diffDays,
     weekdayCN,
+    weekdayMondayFirst,
     formatDateCN,
     formatDateCompact,
     formatDateShort,
     relativeDayLabel,
     monthKey,
     monthTitle,
+    getPeriodRange,
+    isDateInRange,
     emptyState,
     defaultSubitems,
     pickProjectColor,
@@ -579,10 +684,14 @@
     sumEntryHours,
     sortEntriesNewestFirst,
     entriesForDate,
+    entriesInRange,
+    summarizePeriod,
+    projectHoursInRange,
     groupEntriesByDate,
     getProjectStats,
     getSubitemStats,
     getStatus,
+    isCompleted,
     getProjectStatus,
     getSubitemStatus,
     countOngoingProjects,
