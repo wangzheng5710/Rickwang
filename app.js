@@ -11,7 +11,7 @@
   }
 
   const { escapeHtml: esc, formatHours } = C;
-  const APP_VERSION = '1.3.0';
+  const APP_VERSION = '1.5.0';
   const INSTALL_TIP_KEY = 'worklog.installTipDismissed';
   const PERIOD_MODE_KEY = 'worklog.ui.periodMode';
   const CALENDAR_MODE_KEY = 'worklog.ui.calendarMode';
@@ -78,6 +78,12 @@
   state.projects.forEach(function (project) {
     if (!Array.isArray(project.subitems)) project.subitems = [];
   });
+  if (!state.dayNotes || typeof state.dayNotes !== 'object' || Array.isArray(state.dayNotes)) {
+    state.dayNotes = {};
+  }
+  if (!Array.isArray(state.subitemTemplates)) {
+    state.subitemTemplates = C.defaultSubitemTemplates();
+  }
 
   /* ------------------------------------------------------------------ */
   /* Date and calendar period state                                      */
@@ -195,6 +201,10 @@
     return state.entries.find(entry => entry.id === id) || null;
   }
 
+  function isNonProjectEntry(entry) {
+    return Boolean(entry && entry.type === 'nonproject');
+  }
+
   function projectInitial(name) {
     const chars = Array.from(String(name || '').trim());
     return chars.length ? chars[0].toUpperCase() : '项';
@@ -207,7 +217,13 @@
   function kindIcon(kind) {
     if (kind === 'DB') return 'database';
     if (kind === 'Document') return 'file-text';
+    if (kind === 'Custom') return 'edit';
     return 'code';
+  }
+
+  function kindIdForTemplateName(name) {
+    const builtin = C.KINDS.find(kind => kind.label === name);
+    return builtin ? builtin.id : 'Custom';
   }
 
   function kindBadgeHTML(kind, useTitle) {
@@ -576,7 +592,7 @@
       </header>`;
     const tip = shouldShowInstallTip() ? renderInstallTip() : '';
 
-    if (!state.projects.length) {
+    if (!state.projects.length && !state.entries.length) {
       return `
         ${head}
         ${tip}
@@ -605,7 +621,7 @@
         </div>
       </section>`;
     const preview = projectHours.items.length
-      ? renderPeriodProjects(projectHours.items, periodSummary.total)
+      ? renderPeriodProjects(projectHours.items, projectHours.total)
       : '';
     const cards = groups.length
       ? groups.map(group => renderDateCard(group, today)).join('')
@@ -642,7 +658,7 @@
         ${headRight}
       </header>`;
 
-    if (!state.projects.length) {
+    if (!state.projects.length && !state.entries.length) {
       return `
         ${head}
         <section class="card empty-state">
@@ -656,7 +672,7 @@
     const periodBar = renderPeriodBar(period, today);
     const calendar = renderCalendar(period, today, periodSummary);
     const preview = projectHours.items.length
-      ? renderPeriodProjects(projectHours.items, periodSummary.total)
+      ? renderPeriodProjects(projectHours.items, projectHours.total)
       : '';
 
     return `
@@ -743,10 +759,16 @@
   function renderCalendar(period, today, periodSummary) {
     const totals = hoursByDateMap();
     const cells = buildCalendarCells(period);
-    const projectIds = new Set(periodSummary.entries.map(entry => entry.projectId));
-    const meta = periodSummary.count
-      ? `${periodSummary.days} 天有记录 · ${projectIds.size} 个项目`
-      : '还没有记录';
+    const projectIds = new Set(
+      periodSummary.entries
+        .filter(entry => !isNonProjectEntry(entry) && entry.projectId)
+        .map(entry => entry.projectId)
+    );
+    const meta = !periodSummary.count
+      ? '还没有记录'
+      : (projectIds.size
+        ? `${periodSummary.days} 天有记录 · ${projectIds.size} 个项目`
+        : `${periodSummary.days} 天有记录 · 非项目时间`);
     return `
       <section class="card calendar-card" aria-label="工时日历">
         <div class="calendar-head">
@@ -770,13 +792,15 @@
     const isToday = cell.date === today;
     const isFuture = cell.date > today;
     const hasHours = total > 0;
+    const isOver = total > 8;
     const classes = ['calendar-day'];
     if (isToday) classes.push('is-today');
     if (isFuture) classes.push('is-future');
     if (hasHours) classes.push('has-hours');
+    if (isOver) classes.push('is-over');
     if (!cell.inPeriod) classes.push('is-outside');
     const dateLabel = C.formatDateCN(cell.date, { includeWeekday: true });
-    const aria = `${dateLabel}，${hasHours ? `已填 ${formatHours(total)} 小时` : '还没有记录'}`;
+    const aria = `${dateLabel}，${hasHours ? `已填 ${formatHours(total)} 小时${isOver ? '，超过 8 小时' : ''}` : '还没有记录'}`;
     return `
       <button class="${classes.join(' ')}" type="button" data-action="open-day" data-date="${esc(cell.date)}" aria-label="${esc(aria)}">
         <span class="calendar-day-num">${Number(cell.date.slice(8, 10))}</span>
@@ -821,9 +845,7 @@
           <button class="btn btn-soft btn-small" type="button" data-action="open-entry" data-date="${esc(group.date)}">${icon('plus')}记一笔</button>
         </div>`;
     } else {
-      body = groupEntriesByProject(entries)
-        .map(item => renderDateProjectGroup(item.project, item.entries))
-        .join('');
+      body = renderDateEntriesHTML(entries);
     }
 
     return `
@@ -881,6 +903,64 @@
       </button>`;
   }
 
+  function nonProjectCategory(entry) {
+    return entry && entry.category ? entry.category : '其他';
+  }
+
+  function renderNonProjectEntryRow(entry, nameClass) {
+    const category = nonProjectCategory(entry);
+    const label = `编辑非项目时间 ${C.formatDateCN(entry.date, { includeWeekday: true })} ${category} ${formatHours(entry.hours)} 小时`;
+    return `
+      <button class="entry-row nonproject-row" type="button" data-action="edit-nonproject-entry" data-entry-id="${esc(entry.id)}" aria-label="${esc(label)}">
+        <span class="entry-main">
+          <span class="entry-line"><span class="kind-badge kind-nonproject">非项目</span><span class="${nameClass}">${esc(category)}</span></span>
+          ${entry.note ? `<span class="entry-note">${esc(entry.note)}</span>` : ''}
+        </span>
+        <span class="entry-hours">${formatHours(entry.hours)}h</span>
+      </button>`;
+  }
+
+  function renderNonProjectGroup(entries) {
+    const total = C.sumEntryHours(entries);
+    return `
+      <div class="project-group nonproject-group">
+        <div class="project-group-head nonproject-head">
+          <span class="project-group-dot" style="--mark:var(--text-3)"></span>
+          <span class="project-group-name">非项目时间</span>
+          <span class="project-group-total">${formatHours(total)}h</span>
+        </div>
+        <div class="entry-list">
+          ${entries.map(entry => renderNonProjectEntryRow(entry, 'entry-name')).join('')}
+        </div>
+      </div>`;
+  }
+
+  function renderDateEntriesHTML(entries) {
+    const projectGroups = groupEntriesByProject(entries);
+    const nonProjectEntries = (entries || []).filter(isNonProjectEntry);
+    return projectGroups.map(item => renderDateProjectGroup(item.project, item.entries)).join('')
+      + (nonProjectEntries.length ? renderNonProjectGroup(nonProjectEntries) : '');
+  }
+
+  function renderDayNoteCard(date) {
+    const note = state.dayNotes && state.dayNotes[date] ? state.dayNotes[date] : '';
+    return `
+      <section class="card day-note-card" aria-label="工作琐事记录">
+        <div class="day-note-head">
+          <div>
+            <h2>工作琐事记录</h2>
+            <p>会议、休假、杂项工作等</p>
+          </div>
+          ${note ? '<span class="day-note-saved">已保存</span>' : ''}
+        </div>
+        <textarea class="textarea day-note-input" id="day-note-input" data-date="${esc(date)}" maxlength="2000" rows="3" placeholder="记下这一天的琐事……">${esc(note)}</textarea>
+        <div class="day-note-foot">
+          <span class="day-note-hint">只保存在本机，可随备份导出</span>
+          <button class="btn btn-soft btn-small" type="button" data-action="save-day-note" data-date="${esc(date)}">${icon('check')}保存备注</button>
+        </div>
+      </section>`;
+  }
+
   /* ------------------------------------------------------------------ */
   /* Day detail                                                          */
   /* ------------------------------------------------------------------ */
@@ -911,11 +991,14 @@
       ? '<span class="today-pill">今天</span>'
       : (isFuture ? '<span class="today-pill future-pill">未来</span>' : '');
     const detail = entries.length
-      ? `<div class="card day-detail-card">${groups.map(item => renderDateProjectGroup(item.project, item.entries)).join('')}</div>`
+      ? `<div class="card day-detail-card">${renderDateEntriesHTML(entries)}</div>`
       : `<section class="card empty-state is-compact day-empty-state">
            <h3>这一天还没有工时记录</h3>
-           <p>点上方「记一笔工时」，添加当天的项目、子条目和工时。</p>
+           <p>点上方按钮添加当天的项目工时或非项目时间。</p>
          </section>`;
+    const countText = entries.length
+      ? `${groups.length ? `${groups.length} 个项目 · ` : ''}${entries.length} 条记录`
+      : '还没有记录';
 
     return `
       <div class="detail-topbar">
@@ -939,17 +1022,19 @@
             <span>当天合计</span>
             <strong>${formatHours(total)}<small>h</small></strong>
           </div>
-          <span class="day-count">${entries.length ? `${groups.length} 个项目 · ${entries.length} 条记录` : '还没有记录'}</span>
+          <span class="day-count">${countText}</span>
         </div>
-        <div class="day-actions">
+        <div class="day-actions day-actions-stack">
           <button class="btn btn-primary" type="button" data-action="open-entry" data-date="${esc(date)}">${icon('plus')}记一笔工时</button>
+          <button class="btn btn-secondary" type="button" data-action="open-nonproject-entry" data-date="${esc(date)}">${icon('clock')}记一笔非项目时间</button>
         </div>
       </article>
 
       <div class="section-head">
         <h2>当天明细</h2>
       </div>
-      ${detail}`;
+      ${detail}
+      ${renderDayNoteCard(date)}`;
   }
 
   /* ------------------------------------------------------------------ */
@@ -1097,7 +1182,7 @@
 
     const recentHTML = recent.length
       ? `<div class="card recent-card">${recent.map(entry => renderRecentRow(project, entry)).join('')}</div>
-         ${projectEntries.length > recent.length ? `<p class="recent-more">仅显示最近 ${recent.length} 条，其余记录可在日期页查看。</p>` : ''}`
+         ${projectEntries.length > recent.length ? `<p class="recent-more">仅显示最近 ${recent.length} 条，其余记录可在记录页查看。</p>` : ''}`
       : `<section class="card empty-state is-compact">
            <h3>还没有工时记录</h3>
            <p>点「记工时」写下第一笔，项目已用和剩余工时就会更新。</p>
@@ -1307,7 +1392,7 @@
             </div>
             <div class="setting-row">
               <span class="setting-icon is-danger" aria-hidden="true">${icon('trash')}</span>
-              <span class="setting-text"><strong>清空所有数据</strong><span>删除全部项目和工时记录，无法撤销。</span></span>
+              <span class="setting-text"><strong>清空所有数据</strong><span>删除全部项目、工时记录、非项目时间和每日备注，并恢复默认子条目模板。</span></span>
               <button class="btn btn-danger" type="button" data-action="clear-data">清空</button>
             </div>
           </div>
@@ -1319,8 +1404,11 @@
             <p><strong>项目已用工时</strong> = 项目整体直记的工时 + 该项目所有子条目的工时。</p>
             <p><strong>子条目已用工时</strong> = 该子条目下所有日期的工时之和。</p>
             <p><strong>剩余工时</strong> = 计划工时 − 已用工时；超出计划时会显示为负数。</p>
-            <p>未来日期记录的工时同样计入已用工时和剩余工时；日期页可以按 7 日（周）或 30 日（当月）查看项目工时。</p>
-            <p>日期页按周期用卡片列出工时；日历页用月历/周历查看每天的工时，点日期可以看当天的项目、条目和备注。</p>
+            <p>未来日期记录的工时同样计入已用工时和剩余工时；记录页可以按 7 日（周）或 30 日（当月）查看项目工时。</p>
+            <p>记录页按周期用卡片列出工时；日历页用月历/周历查看每天的工时，点日期可以看当天的项目、条目、工作琐事备注，并可记录非项目时间。</p>
+            <p>非项目时间（休假、会议、培训等）计入当天合计和周期总工时，但不计入任何项目的已用工时和剩余工时。</p>
+            <p>日历页中某天的总工时超过 8 小时时，日期格会显示为橙色（正好 8 小时不触发）。</p>
+            <p>新建项目时可以修改、添加或删除子条目模板；模板名称会保存在本机并随备份导出，删除模板不会删除已有项目中的子条目。</p>
             <p>项目计划工时是项目的总预算，<strong>不会</strong>自动用子条目计划相加。子条目计划只用于拆分跟踪。</p>
             <p>项目完成状态由你手动确认；完成日期可以留空或选择未来日期，填写日期不会自动完成项目。</p>
           </div>
@@ -1393,6 +1481,10 @@
     const initialProjectId = editing
       ? editing.projectId
       : (opts.projectId && findProject(opts.projectId) ? opts.projectId : defaultEntryProjectId());
+    if (editing && isNonProjectEntry(editing)) {
+      openNonProjectEntrySheet({ entryId: editing.id });
+      return;
+    }
     const project = findProject(initialProjectId);
     if (!project) {
       showToast('没有找到对应的项目');
@@ -1444,6 +1536,12 @@
             <label class="field-label" for="entry-note">备注 <span class="field-hint">可选</span></label>
             <input class="input" id="entry-note" name="note" type="text" maxlength="120" value="${esc(initialNote)}" placeholder="做了什么？" autocomplete="off">
           </div>
+
+          ${editing ? '' : `
+            <div class="sheet-switch">
+              <span class="sheet-switch-text">休假、会议、培训等不归属项目的时间？</span>
+              <button class="btn btn-secondary btn-small" type="button" data-action="open-nonproject-entry" data-date="${esc(initialDate)}">${icon('clock')}记一笔非项目时间</button>
+            </div>`}
         </div>
         <div class="sheet-foot">
           ${editing ? `<button class="btn btn-link-danger" type="button" data-action="delete-entry" data-entry-id="${esc(editing.id)}">${icon('trash')}删除</button>` : ''}
@@ -1527,6 +1625,7 @@
           }
 
           if (editing) {
+            editing.type = 'project';
             editing.date = date;
             editing.projectId = projectId;
             editing.subitemId = subitemId || '';
@@ -1535,6 +1634,7 @@
           } else {
             state.entries.push({
               id: C.uid('e'),
+              type: 'project',
               date,
               projectId,
               subitemId: subitemId || '',
@@ -1551,6 +1651,174 @@
         });
       }
     });
+  }
+
+  function openNonProjectEntrySheet(options) {
+    const opts = options || {};
+    const today = C.todayString();
+    const editing = opts.entryId ? findEntry(opts.entryId) : null;
+    if (opts.entryId && (!editing || !isNonProjectEntry(editing))) {
+      showToast('没有找到这条非项目时间');
+      return;
+    }
+    const initialDate = editing
+      ? editing.date
+      : (opts.date && C.isValidDateString(opts.date) ? opts.date : today);
+    const initialCategory = editing && C.NON_PROJECT_CATEGORIES.includes(editing.category)
+      ? editing.category
+      : '休假';
+    const initialHours = editing ? formatHours(editing.hours) : '';
+    const initialNote = editing ? (editing.note || '') : '';
+    const quickHours = ['0.5', '1', '1.5', '2', '4', '8'];
+    const categoryOptions = C.NON_PROJECT_CATEGORIES.map(category => `
+      <label>
+        <input type="radio" name="category" value="${esc(category)}"${category === initialCategory ? ' checked' : ''}>
+        <span>${esc(category)}</span>
+      </label>`).join('');
+
+    const content = `
+      <form class="sheet-form" id="nonproject-form" novalidate>
+        <div class="sheet-body">
+          <div class="form-error" role="alert"></div>
+
+          <div class="field">
+            <label class="field-label" for="nonproject-date">日期 <span class="required">*</span><span class="field-hint">可选未来日期</span></label>
+            <input class="input" id="nonproject-date" name="date" type="date" value="${esc(initialDate)}" required>
+          </div>
+
+          <div class="field">
+            <span class="field-label">类型 <span class="required">*</span></span>
+            <div class="segmented four" role="radiogroup" aria-label="非项目时间类型">${categoryOptions}</div>
+          </div>
+
+          <div class="field">
+            <label class="field-label" for="nonproject-hours">工时 <span class="required">*</span></label>
+            <div class="input-unit-wrap">
+              <input class="input" id="nonproject-hours" name="hours" type="number" inputmode="decimal" step="0.25" min="0.01" max="24" value="${esc(initialHours)}" placeholder="例如 1" autocomplete="off" required>
+              <span class="input-unit">小时</span>
+            </div>
+            <div class="quick-hours" aria-label="快捷填入工时">
+              ${quickHours.map(hours => `<button class="chip-btn" type="button" data-action="quick-hours" data-hours="${hours}">${hours}h</button>`).join('')}
+            </div>
+          </div>
+
+          <div class="field">
+            <label class="field-label" for="nonproject-note">备注 <span class="field-hint">可选</span></label>
+            <input class="input" id="nonproject-note" name="note" type="text" maxlength="160" value="${esc(initialNote)}" placeholder="例如：年假、周会、安全培训" autocomplete="off">
+          </div>
+        </div>
+        <div class="sheet-foot">
+          ${editing ? `<button class="btn btn-link-danger" type="button" data-action="delete-nonproject-entry" data-entry-id="${esc(editing.id)}">${icon('trash')}删除</button>` : ''}
+          <div class="foot-actions">
+            <button class="btn btn-secondary" type="button" data-action="close-sheet">取消</button>
+            <button class="btn btn-primary" type="submit">${editing ? '保存修改' : '保存记录'}</button>
+          </div>
+        </div>
+      </form>`;
+
+    openSheet({
+      title: editing ? '编辑非项目时间' : '记一笔非项目时间',
+      content,
+      onMount: function (sheet) {
+        const form = sheet.querySelector('#nonproject-form');
+        const dateInput = form.elements.date;
+        const hoursInput = form.elements.hours;
+        const errorBox = form.querySelector('.form-error');
+
+        function clearError() {
+          errorBox.textContent = '';
+          errorBox.classList.remove('is-visible');
+        }
+
+        function showError(message, focusTarget) {
+          errorBox.textContent = message;
+          errorBox.classList.add('is-visible');
+          errorBox.scrollIntoView({ block: 'nearest' });
+          if (focusTarget) focusTarget.focus();
+        }
+
+        function syncQuickChips() {
+          const value = Number(hoursInput.value);
+          form.querySelectorAll('.chip-btn').forEach(button => {
+            button.classList.toggle('is-active', button.dataset.hours === String(value) && hoursInput.value !== '');
+          });
+        }
+
+        hoursInput.addEventListener('input', function () {
+          syncQuickChips();
+          clearError();
+        });
+        form.querySelectorAll('.input').forEach(input => {
+          input.addEventListener('input', clearError);
+        });
+        syncQuickChips();
+
+        form.addEventListener('submit', function (event) {
+          event.preventDefault();
+          clearError();
+
+          const date = dateInput.value;
+          const categoryInput = form.querySelector('input[name="category"]:checked');
+          const category = categoryInput ? categoryInput.value : '';
+          const rawHours = String(hoursInput.value || '').trim();
+          const hours = C.round2(rawHours);
+          const note = form.elements.note.value.trim();
+
+          if (!C.isValidDateString(date)) return showError('请选择日期。', dateInput);
+          if (!C.NON_PROJECT_CATEGORIES.includes(category)) return showError('请选择非项目时间类型。');
+          if (!rawHours || !Number.isFinite(Number(rawHours)) || hours <= 0) return showError('请输入大于 0 的工时，例如 1。', hoursInput);
+          if (hours > 24) return showError('单条记录的工时不能超过 24 小时。', hoursInput);
+
+          if (editing) {
+            editing.type = 'nonproject';
+            editing.date = date;
+            editing.projectId = '';
+            editing.subitemId = '';
+            editing.category = category;
+            editing.hours = hours;
+            editing.note = note;
+          } else {
+            state.entries.push({
+              id: C.uid('e'),
+              type: 'nonproject',
+              date,
+              projectId: '',
+              subitemId: '',
+              category,
+              hours,
+              note,
+              createdAt: Date.now()
+            });
+          }
+
+          const saved = saveState();
+          closeSheet();
+          render();
+          if (saved) showToast(editing ? '非项目时间已更新' : `已记录 ${formatHours(hours)} 小时非项目时间`);
+        });
+      }
+    });
+  }
+
+  async function deleteNonProjectEntry(entryId) {
+    const entry = findEntry(entryId);
+    if (!entry || !isNonProjectEntry(entry)) {
+      closeSheet();
+      return;
+    }
+    const ok = await confirmAction({
+      title: '删除这条非项目时间？',
+      message: `${C.formatDateCN(entry.date, { includeWeekday: true })}\n${nonProjectCategory(entry)} · ${formatHours(entry.hours)}h\n删除后，当天和周期的工时统计会更新，项目工时不变。`,
+      confirmText: '删除',
+      cancelText: '保留',
+      danger: true
+    });
+    if (!ok) return;
+    state.entries = state.entries.filter(item => item.id !== entryId);
+    const saved = saveState();
+    closeSheet();
+    render();
+    if (saved) showToast('非项目时间已删除');
   }
 
   async function deleteEntry(entryId) {
@@ -1577,6 +1845,17 @@
     if (saved) showToast('工时记录已删除');
   }
 
+  function saveDayNote(date, text) {
+    if (!C.isValidDateString(date)) return;
+    if (!state.dayNotes || typeof state.dayNotes !== 'object') state.dayNotes = {};
+    const cleaned = String(text || '').trim();
+    if (cleaned) state.dayNotes[date] = cleaned;
+    else delete state.dayNotes[date];
+    const saved = saveState();
+    render();
+    if (saved) showToast(cleaned ? '备注已保存' : '备注已清空');
+  }
+
   /* ------------------------------------------------------------------ */
   /* Project form                                                        */
   /* ------------------------------------------------------------------ */
@@ -1599,14 +1878,23 @@
       note: '',
       subitems: []
     };
-    const subPlanInputs = C.KINDS.map(kind => `
-      <label class="subplan-field">
-        ${kindBadgeHTML(kind.id)}
-        <span class="input-unit-wrap">
-          <input class="input" id="subplan-${kind.id}" name="subplan-${kind.id}" type="number" inputmode="decimal" min="0" step="0.25" placeholder="0" autocomplete="off" aria-label="${esc(kind.label)} 计划工时">
-          <span class="input-unit">h</span>
-        </span>
-      </label>`).join('');
+    function templateRowHTML(template, checked) {
+      const id = esc(template.id);
+      return `
+        <div class="template-row" data-template-id="${id}">
+          <input class="template-check" type="checkbox" id="template-${id}" value="${id}"${checked ? ' checked' : ''} aria-label="本次创建这个子条目">
+          <input class="input template-name-input" type="text" maxlength="30" value="${esc(template.name || '')}" placeholder="子条目名称" autocomplete="off" aria-label="子条目模板名称">
+          <span class="template-hours input-unit-wrap">
+            <input class="input template-hours-input" id="template-hours-${id}" type="number" inputmode="decimal" min="0" step="0.25" placeholder="0" autocomplete="off" aria-label="子条目计划工时"${checked ? '' : ' disabled'}>
+            <span class="input-unit">h</span>
+          </span>
+          <button class="template-remove" type="button" aria-label="删除这个子条目模板">${icon('close')}</button>
+        </div>`;
+    }
+    const templates = Array.isArray(state.subitemTemplates)
+      ? state.subitemTemplates
+      : C.defaultSubitemTemplates();
+    const templateRows = templates.map(template => templateRowHTML(template, false)).join('');
 
     const content = `
       <form class="sheet-form" id="project-form" novalidate>
@@ -1645,13 +1933,12 @@
 
           ${editing ? '' : `
             <div class="field">
-              <span class="field-label">子条目计划工时 <span class="field-hint">可选，之后还能修改</span></span>
-              <div class="field-row three">
-                ${subPlanInputs}
-              </div>
+              <span class="field-label">子条目模板 <span class="field-hint">可改名、添加或删除</span></span>
+              <div class="template-list">${templateRows}</div>
+              <button class="btn btn-secondary btn-small template-add" type="button">${icon('plus')}添加子条目</button>
               <div class="info-banner">
                 ${icon('info')}
-                <span>将同时创建 <strong>DB</strong>、<strong>Program</strong>、<strong>Document</strong> 三个子条目；它们的开始、完成时间可稍后在项目详情中填写。</span>
+                <span>模板默认都不勾选；可修改名称或添加自己的子条目，勾选后创建项目时会按模板生成。创建项目后会记住这些模板，删除模板不会删除已有项目里的子条目。</span>
               </div>
             </div>`}
 
@@ -1698,6 +1985,48 @@
           input.addEventListener('input', clearError);
         });
 
+        function syncTemplateRows() {
+          form.querySelectorAll('.template-row').forEach(row => {
+            const check = row.querySelector('.template-check');
+            const hoursInput = row.querySelector('.template-hours-input');
+            const selected = Boolean(check && check.checked);
+            row.classList.toggle('is-selected', selected);
+            if (hoursInput) hoursInput.disabled = !selected;
+          });
+        }
+        const templateList = form.querySelector('.template-list');
+        if (templateList) {
+          templateList.addEventListener('input', function (event) {
+            if (event.target.closest('.template-name-input') || event.target.closest('.template-hours-input')) clearError();
+          });
+          templateList.addEventListener('change', function (event) {
+            if (event.target.closest('.template-check')) {
+              syncTemplateRows();
+              clearError();
+            }
+          });
+        }
+        form.addEventListener('click', function (event) {
+          const addButton = event.target.closest('.template-add');
+          if (addButton && templateList) {
+            const id = C.uid('tpl');
+            templateList.insertAdjacentHTML('beforeend', templateRowHTML({ id, name: '' }, true));
+            syncTemplateRows();
+            clearError();
+            const newRow = templateList.lastElementChild;
+            const newName = newRow ? newRow.querySelector('.template-name-input') : null;
+            if (newName) newName.focus();
+            return;
+          }
+          const removeButton = event.target.closest('.template-remove');
+          if (removeButton) {
+            const row = removeButton.closest('.template-row');
+            if (row) row.remove();
+            clearError();
+          }
+        });
+        syncTemplateRows();
+
         form.addEventListener('submit', function (event) {
           event.preventDefault();
           clearError();
@@ -1719,16 +2048,37 @@
           if (startDate && dueDate && dueDate < startDate) return showError('计划完成日期不能早于开始日期。', dueInput);
           if (startDate && completedDate && completedDate < startDate) return showError('完成日期不能早于开始日期。', completedInput);
 
-          let subPlans = null;
+          let selectedTemplates = [];
+          let templateLibrary = null;
           if (!editing) {
-            subPlans = {};
-            for (const kind of C.KINDS) {
-              const field = form.elements[`subplan-${kind.id}`];
-              const raw = String(field && field.value || '').trim();
-              if (raw !== '' && (!Number.isFinite(Number(raw)) || Number(raw) < 0)) {
-                return showError(`${kind.label} 的计划工时应为不小于 0 的数字。`, field);
+            templateLibrary = [];
+            const seenTemplateNames = new Set();
+            for (const row of form.querySelectorAll('.template-row')) {
+              const check = row.querySelector('.template-check');
+              const nameField = row.querySelector('.template-name-input');
+              const hoursField = row.querySelector('.template-hours-input');
+              const templateName = String(nameField && nameField.value || '').trim();
+              const checked = Boolean(check && check.checked);
+              if (!templateName) {
+                if (checked) return showError('请填写子条目名称。', nameField);
+                continue;
               }
-              subPlans[kind.id] = C.round2(raw === '' ? 0 : raw);
+              const nameKey = templateName.toLowerCase();
+              if (seenTemplateNames.has(nameKey)) {
+                return showError(`子条目「${templateName}」重复了，请改个名称。`, nameField);
+              }
+              seenTemplateNames.add(nameKey);
+              templateLibrary.push({ id: row.dataset.templateId || C.uid('tpl'), name: templateName });
+              if (!checked) continue;
+              const raw = String(hoursField && hoursField.value || '').trim();
+              if (raw !== '' && (!Number.isFinite(Number(raw)) || Number(raw) < 0)) {
+                return showError(`「${templateName}」的计划工时应为不小于 0 的数字。`, hoursField);
+              }
+              selectedTemplates.push({
+                kind: kindIdForTemplateName(templateName),
+                name: templateName,
+                plannedHours: C.round2(raw === '' ? 0 : raw)
+              });
             }
           }
 
@@ -1756,9 +2106,20 @@
             completed: false,
             note,
             color: C.pickProjectColor(state.projects),
-            subitems: C.defaultSubitems(subPlans),
+            subitems: selectedTemplates.map(item => ({
+              id: C.uid('s'),
+              kind: item.kind,
+              name: item.name,
+              plannedHours: item.plannedHours,
+              startDate: '',
+              dueDate: '',
+              completedDate: '',
+              completed: false,
+              note: ''
+            })),
             createdAt: Date.now()
           };
+          state.subitemTemplates = templateLibrary;
           state.projects.push(newProject);
           const saved = saveState();
           closeSheet();
@@ -1831,11 +2192,15 @@
       note: ''
     };
 
-    const segmented = C.KINDS.map(kind => `
+    const subitemKinds = C.KINDS.concat([C.CUSTOM_KIND]);
+    const segmented = subitemKinds.map(kind => `
       <label>
         <input type="radio" name="kind" value="${kind.id}"${subitem.kind === kind.id ? ' checked' : ''}>
         <span>${icon(kindIcon(kind.id))}${esc(kind.title)}</span>
       </label>`).join('');
+    const nameValue = editing
+      ? (editing.kind === 'Custom' ? (editing.name || '') : (editing.name !== kindInfo(editing.kind).label ? editing.name : ''))
+      : '';
 
     const content = `
       <form class="sheet-form" id="subitem-form" novalidate>
@@ -1844,13 +2209,13 @@
 
           <div class="field">
             <span class="field-label">子条目类型</span>
-            <div class="segmented" role="radiogroup" aria-label="子条目类型">${segmented}</div>
+            <div class="segmented two-col" role="radiogroup" aria-label="子条目类型">${segmented}</div>
           </div>
 
           <div class="field">
-            <label class="field-label" for="subitem-name">名称 <span class="field-hint">可选</span></label>
-            <input class="input" id="subitem-name" name="name" type="text" maxlength="40" value="${editing && editing.name !== kindInfo(editing.kind).label ? esc(editing.name) : ''}" placeholder="例如：总体方案" autocomplete="off">
-            <span class="field-help">留空则会使用类型名称（如 Program）。</span>
+            <label class="field-label" for="subitem-name">名称 <span class="field-hint">自定义时必填</span></label>
+            <input class="input" id="subitem-name" name="name" type="text" maxlength="40" value="${esc(nameValue)}" placeholder="例如：总体方案" autocomplete="off">
+            <span class="field-help">选择「自定义」时需要填写名称；其他类型留空时会使用类型名称（如 Program）。</span>
           </div>
 
           <div class="field">
@@ -1934,6 +2299,7 @@
           if (rawPlanned !== '' && (!Number.isFinite(Number(rawPlanned)) || Number(rawPlanned) < 0)) {
             return showError('计划工时应为不小于 0 的数字。', form.elements.plannedHours);
           }
+          if (kind === 'Custom' && !nameRaw) return showError('请填写自定义子条目的名称。', form.elements.name);
           if (plannedHours > 100000) return showError('计划工时看起来太大了，请检查输入。', form.elements.plannedHours);
           if (startDate && !C.isValidDateString(startDate)) return showError('开始日期格式不正确。', form.elements.startDate);
           if (dueDate && !C.isValidDateString(dueDate)) return showError('计划完成日期格式不正确。', form.elements.dueDate);
@@ -2092,7 +2458,7 @@
         <div class="sheet-body">
           <div class="info-banner">
             ${icon('info')}
-            <span>下方是当前数据的备份文本。复制保存到备忘录或聊天收藏；恢复时把备份文本粘贴进来，再点「恢复」。</span>
+            <span>下方是当前数据的备份文本（含项目、工时、非项目时间、每日工作琐事和子条目模板）。复制保存到备忘录或聊天收藏；恢复时把备份文本粘贴进来，再点「恢复」。</span>
           </div>
           <textarea class="input textarea backup-textarea" id="backup-text" spellcheck="false" autocomplete="off" aria-label="备份文本">${esc(json)}</textarea>
         </div>
@@ -2136,8 +2502,9 @@
       showToast(error && error.message ? error.message : '备份内容无法识别');
       return;
     }
-    const hasCurrent = state.projects.length > 0 || state.entries.length > 0;
-    const counts = `${nextState.projects.length} 个项目、${nextState.entries.length} 条工时记录`;
+    const noteCount = Object.keys(nextState.dayNotes || {}).length;
+    const hasCurrent = state.projects.length > 0 || state.entries.length > 0 || Object.keys(state.dayNotes || {}).length > 0;
+    const counts = `${nextState.projects.length} 个项目、${nextState.entries.length} 条工时记录${noteCount ? `、${noteCount} 天备注` : ''}`;
     const ok = await confirmAction({
       title: '恢复这份备份？',
       message: hasCurrent
@@ -2162,7 +2529,7 @@
     const entries = state.entries.length;
     const ok = await confirmAction({
       title: '清空所有数据？',
-      message: `将删除全部 ${count} 个项目和 ${entries} 条工时记录，且无法恢复。建议先导出备份。`,
+      message: `将删除全部 ${count} 个项目和 ${entries} 条工时记录、每日工作琐事备注，并将子条目模板恢复默认，且无法恢复。建议先导出备份。`,
       confirmText: '确认清空',
       cancelText: '取消',
       danger: true
@@ -2182,6 +2549,13 @@
   /* ------------------------------------------------------------------ */
   /* Global events                                                       */
   /* ------------------------------------------------------------------ */
+
+  document.addEventListener('input', function (event) {
+    const target = event.target;
+    if (!target || target.id !== 'day-note-input') return;
+    const badge = target.closest('.day-note-card') && target.closest('.day-note-card').querySelector('.day-note-saved');
+    if (badge) badge.remove();
+  });
 
   document.addEventListener('click', function (event) {
     const target = event.target.closest('[data-action]');
@@ -2213,6 +2587,25 @@
 
     if (action === 'edit-entry') {
       openEntrySheet({ entryId: target.dataset.entryId });
+      return;
+    }
+
+    if (action === 'open-nonproject-entry') {
+      const dateInput = document.getElementById('entry-date');
+      const rawDate = (dateInput && dateInput.value) || target.dataset.date || C.todayString();
+      openNonProjectEntrySheet({ date: C.isValidDateString(rawDate) ? rawDate : C.todayString() });
+      return;
+    }
+
+    if (action === 'edit-nonproject-entry') {
+      openNonProjectEntrySheet({ entryId: target.dataset.entryId });
+      return;
+    }
+
+    if (action === 'save-day-note') {
+      const input = document.getElementById('day-note-input');
+      const date = target.dataset.date || (input && input.dataset.date) || '';
+      if (input && C.isValidDateString(date)) saveDayNote(date, input.value);
       return;
     }
 
@@ -2285,6 +2678,11 @@
 
     if (action === 'delete-entry') {
       deleteEntry(target.dataset.entryId);
+      return;
+    }
+
+    if (action === 'delete-nonproject-entry') {
+      deleteNonProjectEntry(target.dataset.entryId);
       return;
     }
 

@@ -1,0 +1,112 @@
+{
+  "app": "worklog",
+  "version": 3,
+  "exportedAt": "2026-12-16T12:40:43.275Z",
+  "projects": [
+    {
+      "id": "p_mxq4bxwt_725a6t6c",
+      "name": "导入验证项目",
+      "plannedHours": 66,
+      "startDate": "2026-12-16",
+      "dueDate": "2026-12-30",
+      "completedDate": "2027-01-25",
+      "completed": false,
+      "note": "",
+      "color": "#2F6BFF",
+      "subitems": [
+        {
+          "id": "s_mxq4bxwt_2g1m0u0w",
+          "kind": "DB",
+          "name": "DB",
+          "plannedHours": 5,
+          "startDate": "",
+          "dueDate": "",
+          "completedDate": "2027-01-25",
+          "completed": false,
+          "note": ""
+        },
+        {
+          "id": "s_mxq4bxwt_1f606h4p",
+          "kind": "Program",
+          "name": "Program",
+          "plannedHours": 10,
+          "startDate": "",
+          "dueDate": "",
+          "completedDate": "",
+          "completed": false,
+          "note": ""
+        },
+        {
+          "id": "s_mxq4bxwt_1a421a64",
+          "kind": "Document",
+          "name": "Document",
+          "plannedHours": 5,
+          "startDate": "",
+          "dueDate": "",
+          "completedDate": "",
+          "completed": false,
+          "note": ""
+        }
+      ],
+      "createdAt": 1797424823405
+    },
+    {
+      "id": "p_mxq4bz39_4n6t3m1f",
+      "name": "第二项目",
+      "plannedHours": 10,
+      "startDate": "2026-12-16",
+      "dueDate": "",
+      "completedDate": "",
+      "completed": false,
+      "note": "",
+      "color": "#7C5CFF",
+      "subitems": [
+        {
+          "id": "s_mxq4bz39_0g0l1p6n",
+          "kind": "Program",
+          "name": "Program",
+          "plannedHours": 0,
+          "startDate": "",
+          "dueDate": "",
+          "completedDate": "",
+          "completed": false,
+          "note": ""
+        }
+      ],
+      "createdAt": 1797424824933
+    }
+  ],
+  "entries": [
+    {
+      "id": "e_mxq4byxc_6s24175l",
+      "type": "project",
+      "date": "2026-12-19",
+      "projectId": "p_mxq4bxwt_725a6t6c",
+      "subitemId": "s_mxq4bxwt_1f606h4p",
+      "hours": 2,
+      "note": "未来工作",
+      "createdAt": 1797424824720
+    },
+    {
+      "id": "e_mxq4bz9h_5v1x3p21",
+      "type": "project",
+      "date": "2026-12-16",
+      "projectId": "p_mxq4bxwt_725a6t6c",
+      "subitemId": "",
+      "hours": 1,
+      "note": "今日工作",
+      "createdAt": 1797424825157
+    },
+    {
+      "id": "e_mxq4bzf2_6a3v5z72",
+      "type": "project",
+      "date": "2026-12-16",
+      "projectId": "p_mxq4bz39_4n6t3m1f",
+      "subitemId": "s_mxq4bz39_0g0l1p6n",
+      "hours": 4,
+      "note": "第二项目工作",
+      "createdAt": 1797424825358
+    }
+  ],
+  "dayNotes": {}
+}

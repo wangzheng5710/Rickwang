@@ -140,6 +140,7 @@ try {
   assert.equal(await evaluate(`document.querySelector('.page-title').textContent`), '工时记录');
   assert.equal(await evaluate(`document.querySelectorAll('.tabbar .tab').length`), 4);
   assert.equal(await evaluate(`document.querySelector('.tab[data-tab="dates"]').classList.contains('is-active')`), true);
+  assert.equal(await evaluate(`document.querySelector('.tab[data-tab="dates"] span').textContent`), '记录');
   assert.equal(await evaluate(`Boolean(document.querySelector('.install-tip'))`), true, 'iPhone Safari 应显示添加到主屏幕提示');
   assert.equal(await evaluate(`document.documentElement.scrollWidth <= window.innerWidth + 1`), true, '页面不应横向溢出');
   await shot('01-date-empty.png');
@@ -148,23 +149,34 @@ try {
   await evaluate(`document.querySelector('#fab').click(); true`);
   await waitFor(`document.querySelector('#project-form')`, '新建项目表单');
   assert.equal(await evaluate(`document.querySelector('.sheet-title').textContent`), '新建项目');
+  assert.equal(await evaluate(`document.querySelectorAll('.template-check').length`), 3);
+  assert.equal(await evaluate(`Array.from(document.querySelectorAll('.template-check')).every(el => !el.checked)`), true, '子条目模板默认不应勾选');
+  assert.equal(await evaluate(`Array.from(document.querySelectorAll('.template-hours-input')).every(el => el.disabled)`), true);
   await shot('02-new-project.png');
 
   await evaluate(`(() => {
+    const check = (id, checked) => {
+      const el = document.getElementById(id);
+      el.checked = checked;
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+    };
     const set = (id, value) => {
       const el = document.getElementById(id);
       el.value = value;
       el.dispatchEvent(new Event('input', { bubbles: true }));
       el.dispatchEvent(new Event('change', { bubbles: true }));
     };
+    check('template-DB', true);
+    check('template-Program', true);
+    check('template-Document', true);
     set('project-name', '官网改版');
     set('project-planned', '40');
     set('project-start', ${JSON.stringify(TODAY)});
     set('project-due', ${JSON.stringify(DUE)});
     set('project-note', '首页、产品页与后台管理系统的整体改版');
-    set('subplan-DB', '8');
-    set('subplan-Program', '20');
-    set('subplan-Document', '6');
+    set('template-hours-DB', '8');
+    set('template-hours-Program', '20');
+    set('template-hours-Document', '6');
     return true;
   })()`);
   await evaluate(`document.getElementById('project-form').requestSubmit(); true`);
@@ -652,7 +664,7 @@ try {
   console.log('  service worker:', JSON.stringify(swState));
   assert.equal(swState.supported, true);
   assert.equal(swState.active, true);
-  assert.equal(swState.keys.includes('worklog-v1.3.0'), true, '离线缓存应使用当前缓存版本');
+  assert.equal(swState.keys.includes('worklog-v1.5.0'), true, '离线缓存应使用当前缓存版本');
   assert.ok(swState.cached >= 10, '离线缓存应包含应用资源');
   if (!swState.controller) {
     await send('Page.reload', {});

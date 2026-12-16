@@ -22,6 +22,8 @@
   --green-soft: rgba(15, 122, 67, 0.11);
   --amber: #985800;
   --amber-soft: rgba(152, 88, 0, 0.11);
+  --orange: #C2570B;
+  --orange-soft: rgba(194, 87, 11, 0.13);
   --red: #C62828;
   --red-soft: rgba(198, 40, 40, 0.10);
   --violet: #5B3BCC;
@@ -63,6 +65,8 @@
     --green-soft: rgba(69, 212, 138, 0.13);
     --amber: #F4B443;
     --amber-soft: rgba(244, 180, 67, 0.14);
+    --orange: #FF9B52;
+    --orange-soft: rgba(255, 155, 82, 0.15);
     --red: #FF7474;
     --red-soft: rgba(255, 116, 116, 0.14);
     --violet: #A08BFF;
@@ -950,6 +954,11 @@ a {
 .kind-Document {
   --kind: var(--amber);
   --kind-soft: var(--amber-soft);
+}
+
+.kind-Custom {
+  --kind: var(--green);
+  --kind-soft: var(--green-soft);
 }
 
 .kind-direct {
@@ -2012,6 +2021,7 @@ a {
   display: flex;
   align-items: flex-end;
   justify-content: center;
+  padding: 0 6px;
 }
 
 .sheet-backdrop {
@@ -2031,7 +2041,9 @@ a {
 .sheet {
   position: relative;
   z-index: 1;
-  width: min(100%, 560px);
+  width: min(100%, 540px);
+  min-width: 0;
+  max-width: 100%;
   max-height: calc(100vh - var(--safe-top) - 8px);
   max-height: calc(100dvh - var(--safe-top) - 8px);
   display: flex;
@@ -2062,7 +2074,7 @@ a {
   justify-content: space-between;
   gap: 10px;
   flex: none;
-  padding: 8px 14px 6px 20px;
+  padding: 8px 14px 6px 18px;
 }
 
 .sheet-title {
@@ -2089,6 +2101,7 @@ a {
 .sheet-form {
   flex: 1;
   min-height: 0;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -2097,11 +2110,13 @@ a {
 .sheet-body {
   flex: 1;
   min-height: 0;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 15px;
-  padding: 9px 20px 18px;
+  padding: 9px 18px 18px;
   overflow-y: auto;
+  overflow-x: hidden;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
 }
@@ -2111,7 +2126,7 @@ a {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 11px 20px calc(13px + var(--safe-bottom));
+  padding: 11px 18px calc(13px + var(--safe-bottom));
   border-top: 1px solid var(--line);
   background: var(--bg-elevated);
 }
@@ -2641,7 +2656,7 @@ a {
   }
 
   .sheet {
-    width: min(92vw, 580px);
+    width: min(90vw, 540px);
     max-height: calc(100dvh - 56px);
     border-radius: 26px;
     box-shadow: 0 28px 80px rgba(15, 23, 42, 0.3);
@@ -3383,6 +3398,27 @@ a {
   box-shadow: 0 5px 12px rgba(37, 95, 234, 0.28);
 }
 
+.calendar-day.is-over {
+  border-color: rgba(194, 87, 11, 0.38);
+}
+
+.calendar-day.is-over.has-hours {
+  background: var(--orange-soft);
+}
+
+.calendar-day.is-over.is-today {
+  border-color: rgba(194, 87, 11, 0.5);
+  background: var(--orange-soft);
+}
+
+.calendar-day.is-over .calendar-day-hours {
+  color: var(--orange);
+}
+
+.calendar-day.is-over:not(.is-today) .calendar-day-num {
+  color: var(--orange);
+}
+
 .calendar-hint {
   margin: 6px 0 0;
   color: var(--text-3);
@@ -3575,6 +3611,234 @@ a {
   .day-title {
     font-size: 21px;
   }
+}
+
+/* --------------------------------------------------------------------------
+   Project templates, non-project time and day notes
+   -------------------------------------------------------------------------- */
+
+.template-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.template-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 8px 8px 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface-2);
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.template-row.is-selected {
+  border-color: rgba(37, 95, 234, 0.3);
+  background: var(--accent-soft);
+}
+
+.template-check {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.template-name-input {
+  flex: 1;
+  min-width: 0;
+  min-height: 42px;
+  padding: 8px 10px;
+  border-radius: 11px;
+  background: var(--bg-elevated);
+  font-size: 13.5px;
+  font-weight: 650;
+  line-height: 1.35;
+}
+
+.template-hours {
+  flex: none;
+  width: 82px;
+}
+
+.template-hours .input {
+  min-height: 42px;
+  padding: 8px 24px 8px 9px;
+  border-radius: 11px;
+  background: var(--bg-elevated);
+  font-size: 13.5px;
+}
+
+.template-hours .input-unit {
+  right: 9px;
+  font-size: 11px;
+}
+
+.template-hours .input:disabled {
+  opacity: 0.42;
+}
+
+.template-remove {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-3);
+  cursor: pointer;
+}
+
+.template-remove .icon {
+  width: 15px;
+  height: 15px;
+  stroke-width: 2;
+}
+
+.template-remove:active {
+  background: var(--surface-3);
+}
+
+.template-add {
+  align-self: flex-start;
+  margin-top: 2px;
+}
+
+.segmented.four {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.segmented.two-col {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.sheet-switch {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 11px 12px 10px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 14px;
+  background: var(--surface-2);
+}
+
+.sheet-switch-text {
+  color: var(--text-3);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.sheet-switch .btn {
+  width: 100%;
+}
+
+.kind-nonproject {
+  --kind: var(--green);
+  --kind-soft: var(--green-soft);
+}
+
+.nonproject-head {
+  cursor: default;
+}
+
+.nonproject-head:active {
+  background: transparent;
+}
+
+.day-actions-stack {
+  flex-direction: column;
+  gap: 8px;
+}
+
+.day-actions-stack .btn {
+  flex: none;
+  width: 100%;
+}
+
+.day-note-card {
+  margin-top: 14px;
+  padding: 15px 16px 14px;
+  border-radius: 20px;
+}
+
+.day-note-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.day-note-head h2 {
+  margin: 0;
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 750;
+  letter-spacing: -0.01em;
+}
+
+.day-note-head p {
+  margin: 3px 0 0;
+  color: var(--text-3);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+
+.day-note-saved {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: var(--green-soft);
+  color: var(--green);
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.day-note-input {
+  min-height: 82px;
+  font-size: 16px;
+  line-height: 1.55;
+}
+
+.day-note-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.day-note-hint {
+  color: var(--text-3);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.day-note-foot .btn {
+  flex: none;
+}
+
+.field-row > * {
+  min-width: 0;
+}
+
+.input-unit-wrap {
+  max-width: 100%;
+}
+
+.sheet-body > * {
+  min-width: 0;
+  max-width: 100%;
 }
 
 @media (prefers-reduced-motion: reduce) {

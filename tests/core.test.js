@@ -107,6 +107,35 @@ test('default subitems are DB, Program and Document', () => {
   assert.equal(C.KIND_BY_ID.Program.title, '程序');
   assert.equal(C.KIND_BY_ID.Document.title, '文档');
 });
+test('subitem templates are editable, deduplicated and can be empty', () => {
+  const empty = C.emptyState();
+  assert.deepEqual(empty.subitemTemplates.map(template => template.name), ['DB', 'Program', 'Document']);
+  const raw = { projects: [], entries: [], subitemTemplates: [
+    { id: 'DB', name: ' 设计基础 ' },
+    { id: 'x1', name: '需求分析' },
+    { id: 'x1', name: '测试' },
+    { id: '', name: '' },
+    { name: '需求分析' },
+    { id: 'x2', name: ' program ' }
+  ] };
+  const state = C.coerceState(raw);
+  assert.deepEqual(state.subitemTemplates.map(template => template.name), ['设计基础', '需求分析', '测试', 'program']);
+  assert.equal(new Set(state.subitemTemplates.map(template => template.id)).size, state.subitemTemplates.length);
+  assert.equal(C.KIND_BY_ID.Custom.label, '自定义');
+  assert.deepEqual(C.parseBackup(JSON.stringify(C.buildBackup(state))).subitemTemplates, state.subitemTemplates);
+  assert.deepEqual(C.coerceState({ projects: [], entries: [], subitemTemplates: [] }).subitemTemplates, []);
+  assert.deepEqual(C.coerceState({ projects: [], entries: [] }).subitemTemplates.map(template => template.name), ['DB', 'Program', 'Document']);
+});
+test('custom subitem kind keeps its custom name', () => {
+  const state = C.coerceState({
+    projects: [{ id: 'p', name: 'P', plannedHours: 1, subitems: [{ id: 's', kind: 'Custom', name: '需求分析', plannedHours: 2 }] }],
+    entries: []
+  });
+  const subitem = state.projects[0].subitems[0];
+  assert.equal(subitem.kind, 'Custom');
+  assert.equal(subitem.name, '需求分析');
+  assert.equal(C.subitemLabel(subitem), '自定义 · 需求分析');
+});
 test('formatHours trims trailing zeros and rounds to 2 decimals', () => {
   assert.equal(C.formatHours(2), '2');
   assert.equal(C.formatHours(2.5), '2.5');
@@ -331,6 +360,60 @@ test('older backups without a completed flag keep their completion meaning', () 
   assert.equal(explicit.projects[0].completed, false);
   assert.equal(explicit.projects[0].completedDate, '2027-01-10');
   assert.equal(explicit.projects[0].subitems[0].completed, true);
+});
+test('non-project entries are normalized and excluded from project totals', () => {
+  const state = C.coerceState({
+    projects: [
+      { id: 'p1', name: '项目一', plannedHours: 10, subitems: [] }
+    ],
+    entries: [
+      { id: 'e1', date: '2026-12-15', projectId: 'p1', hours: 2 },
+      { id: 'e2', date: '2026-12-15', type: 'nonproject', category: '休假', hours: 8, note: '年假' },
+      { id: 'e3', date: '2026-12-16', type: 'nonproject', category: '会议', hours: 1.5 },
+      { id: 'e4', date: '2026-12-16', type: 'nonproject', category: '自定义', hours: 0.5 }
+    ]
+  });
+  assert.equal(state.entries.length, 4);
+  const leave = state.entries.find(entry => entry.id === 'e2');
+  assert.equal(leave.type, 'nonproject');
+  assert.equal(leave.projectId, '');
+  assert.equal(leave.subitemId, '');
+  assert.equal(leave.category, '休假');
+  assert.equal(state.entries.find(entry => entry.id === 'e4').category, '其他');
+  assert.equal(C.isNonProjectEntry(leave), true);
+  assert.equal(C.isNonProjectEntry(state.entries.find(entry => entry.id === 'e1')), false);
+
+  const projectStats = C.getProjectStats(state.projects[0], state.entries);
+  assert.equal(projectStats.actual, 2);
+  assert.equal(projectStats.remaining, 8);
+
+  const period = C.summarizePeriod(state.entries, '2026-12-15', '2026-12-16');
+  assert.equal(period.total, 12);
+  assert.equal(period.count, 4);
+  assert.equal(period.days, 2);
+
+  const preview = C.projectHoursInRange(state.projects, state.entries, '2026-12-15', '2026-12-16');
+  assert.equal(preview.total, 2);
+  assert.deepEqual(preview.items.map(item => [item.project.id, item.hours]), [['p1', 2]]);
+});
+test('day notes survive coercion and backup round-trips', () => {
+  const state = C.coerceState({
+    projects: [{ id: 'p1', name: '项目一', plannedHours: 1, subitems: [] }],
+    entries: [],
+    dayNotes: {
+      '2026-12-15': '  处理邮件\n下午周会  ',
+      'not-a-date': '丢弃',
+      '2026-12-16': '   '
+    }
+  });
+  assert.deepEqual(state.dayNotes, { '2026-12-15': '处理邮件\n下午周会' });
+
+  state.entries.push({ id: 'e1', date: '2026-12-15', type: 'nonproject', category: '会议', hours: 1, note: '周会' });
+  const backup = C.buildBackup(state);
+  assert.equal(backup.dayNotes['2026-12-15'], '处理邮件\n下午周会');
+  const restored = C.parseBackup(JSON.stringify(backup));
+  assert.equal(restored.dayNotes['2026-12-15'], '处理邮件\n下午周会');
+  assert.equal(restored.entries[0].type, 'nonproject');
 });
 test('HTML escaping covers text and attributes', () => {
   assert.equal(C.escapeHtml('<img src=x onerror="alert(1)">&\''), '&lt;img src=x onerror=&quot;alert(1)&quot;&gt;&amp;&#39;');

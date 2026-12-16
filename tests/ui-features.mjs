@@ -155,6 +155,15 @@ const setInput = async (id, value, eventName = 'input') => {
   })()`);
 };
 
+const checkTemplate = async (id, checked) => {
+  await evaluate(`(() => {
+    const el = document.getElementById(${JSON.stringify(id)});
+    el.checked = ${checked ? 'true' : 'false'};
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+    return true;
+  })()`);
+};
+
 async function submitForm(formId, description) {
   await evaluate(`document.getElementById(${JSON.stringify(formId)}).requestSubmit(); true`);
   await sleep(180);
@@ -207,9 +216,13 @@ try {
   await setInput('project-start', TODAY);
   await setInput('project-due', DUE);
   await setInput('project-completed', FAR);
-  await setInput('subplan-DB', '5');
-  await setInput('subplan-Program', '10');
-  await setInput('subplan-Document', '5');
+  assert.equal(await evaluate(`Array.from(document.querySelectorAll('.template-check')).every(el => !el.checked)`), true, '子条目模板默认不勾选');
+  await checkTemplate('template-DB', true);
+  await checkTemplate('template-Program', true);
+  await checkTemplate('template-Document', true);
+  await setInput('template-hours-DB', '5');
+  await setInput('template-hours-Program', '10');
+  await setInput('template-hours-Document', '5');
   await shot('f01-project-form-future-date.png');
   await submitForm('project-form', '创建第一个项目');
   await waitFor(`document.querySelector('.detail-hero')`, '项目详情');
@@ -272,8 +285,11 @@ try {
   await waitFor(`document.querySelector('#project-form')`, '第二个项目表单');
   await setInput('project-name', '第二项目');
   await setInput('project-planned', '10');
+  await checkTemplate('template-Program', true);
   await submitForm('project-form', '创建第二个项目');
   await waitFor(`document.querySelector('.detail-name').textContent === '第二项目'`, '第二个项目详情');
+  assert.equal(await evaluate(`document.querySelectorAll('.subitem-card').length`), 1, '只勾选 Program 时只创建一个子条目');
+  assert.equal(await evaluate(`document.querySelector('.subitem-card .kind-badge').textContent.trim()`), 'Program');
 
   console.log('4. add today entries for both projects');
   await evaluate(`document.querySelector('[data-tab="calendar"]').click(); true`);

@@ -10,7 +10,7 @@
   'use strict';
 
   const APP_ID = 'worklog';
-  const VERSION = 2;
+  const VERSION = 4;
   const STORAGE_KEY = 'worklog.v1';
   const PALETTE = [
     '#2F6BFF', '#7C5CFF', '#E08A1E', '#12A594',
@@ -21,8 +21,13 @@
     { id: 'Program', label: 'Program', title: '程序', color: '#7C5CFF' },
     { id: 'Document', label: 'Document', title: '文档', color: '#D98218' }
   ];
-  const KIND_BY_ID = Object.fromEntries(KINDS.map(k => [k.id, k]));
+  const CUSTOM_KIND = { id: 'Custom', label: '自定义', title: '自定义', color: '#0F7A43' };
+  const KIND_BY_ID = {
+    ...Object.fromEntries(KINDS.map(k => [k.id, k])),
+    Custom: CUSTOM_KIND
+  };
   const WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+  const NON_PROJECT_CATEGORIES = ['休假', '会议', '培训', '其他'];
 
   /* ------------------------------------------------------------------ */
   /* Basic values                                                        */
@@ -216,7 +221,38 @@
   /* ------------------------------------------------------------------ */
 
   function emptyState() {
-    return { app: APP_ID, version: VERSION, projects: [], entries: [] };
+    return {
+      app: APP_ID,
+      version: VERSION,
+      projects: [],
+      entries: [],
+      dayNotes: {},
+      subitemTemplates: defaultSubitemTemplates()
+    };
+  }
+
+  function defaultSubitemTemplates() {
+    return KINDS.map(kind => ({ id: kind.id, name: kind.label }));
+  }
+
+  function normalizeSubitemTemplates(raw) {
+    if (!Array.isArray(raw)) return defaultSubitemTemplates();
+    const result = [];
+    const seenIds = new Set();
+    const seenNames = new Set();
+    for (const item of raw) {
+      if (!item || typeof item !== 'object') continue;
+      const name = cleanText(item.name);
+      if (!name) continue;
+      const nameKey = name.toLowerCase();
+      if (seenNames.has(nameKey)) continue;
+      let id = typeof item.id === 'string' && item.id ? item.id : uid('tpl');
+      if (seenIds.has(id)) id = uid('tpl');
+      seenIds.add(id);
+      seenNames.add(nameKey);
+      result.push({ id, name });
+    }
+    return result;
   }
 
   function defaultSubitems(plans = {}) {
@@ -260,6 +296,10 @@
 
   function normalizeKind(value) {
     return Object.prototype.hasOwnProperty.call(KIND_BY_ID, value) ? value : 'Program';
+  }
+
+  function isNonProjectEntry(entry) {
+    return Boolean(entry && entry.type === 'nonproject');
   }
 
   /**
@@ -330,23 +370,59 @@
     for (const item of Array.isArray(source.entries) ? source.entries : []) {
       if (!item || typeof item !== 'object') continue;
       if (!isValidDateString(item.date)) continue;
-      if (!projectById.has(item.projectId)) continue;
       const hours = round2(item.hours);
       if (!Number.isFinite(hours) || hours <= 0) continue;
+      const note = cleanText(item.note);
+      const id = typeof item.id === 'string' && item.id ? item.id : uid('e');
+      const createdAt = Number.isFinite(Number(item.createdAt)) ? Number(item.createdAt) : Date.now();
+      if (isNonProjectEntry(item)) {
+        const category = NON_PROJECT_CATEGORIES.includes(item.category)
+          ? item.category
+          : (cleanText(item.category) || '其他');
+        entries.push({
+          id,
+          date: item.date,
+          type: 'nonproject',
+          projectId: '',
+          subitemId: '',
+          category: NON_PROJECT_CATEGORIES.includes(category) ? category : '其他',
+          hours,
+          note,
+          createdAt
+        });
+        continue;
+      }
+      if (!projectById.has(item.projectId)) continue;
       const validSubs = subitemIds.get(item.projectId);
       const subitemId = item.subitemId && validSubs.has(item.subitemId) ? item.subitemId : '';
       entries.push({
-        id: typeof item.id === 'string' && item.id ? item.id : uid('e'),
+        id,
         date: item.date,
+        type: 'project',
         projectId: item.projectId,
         subitemId,
         hours,
-        note: cleanText(item.note),
-        createdAt: Number.isFinite(Number(item.createdAt)) ? Number(item.createdAt) : Date.now()
+        note,
+        createdAt
       });
     }
 
-    return { app: APP_ID, version: VERSION, projects, entries };
+    const dayNotes = {};
+    if (source.dayNotes && typeof source.dayNotes === 'object' && !Array.isArray(source.dayNotes)) {
+      for (const [date, text] of Object.entries(source.dayNotes)) {
+        const cleaned = cleanText(text);
+        if (isValidDateString(date) && cleaned) dayNotes[date] = cleaned;
+      }
+    }
+
+    return {
+      app: APP_ID,
+      version: VERSION,
+      projects,
+      entries,
+      dayNotes,
+      subitemTemplates: normalizeSubitemTemplates(source.subitemTemplates)
+    };
   }
 
   function buildBackup(state, now = new Date()) {
@@ -355,7 +431,9 @@
       version: VERSION,
       exportedAt: now.toISOString(),
       projects: state.projects,
-      entries: state.entries
+      entries: state.entries,
+      dayNotes: state.dayNotes || {},
+      subitemTemplates: state.subitemTemplates || defaultSubitemTemplates()
     };
   }
 
@@ -443,6 +521,7 @@
     const totals = new Map();
     let total = 0;
     for (const entry of list) {
+      if (isNonProjectEntry(entry) || !entry.projectId) continue;
       const hours = Number(entry.hours) || 0;
       totals.set(entry.projectId, (totals.get(entry.projectId) || 0) + hours);
       total += hours;
@@ -500,7 +579,7 @@
     let direct = 0;
 
     for (const entry of entries || []) {
-      if (!entry || entry.projectId !== project.id) continue;
+      if (!entry || isNonProjectEntry(entry) || entry.projectId !== project.id) continue;
       const hours = Number(entry.hours);
       if (!Number.isFinite(hours) || hours <= 0) continue;
       actual += hours;
@@ -654,6 +733,8 @@
     PALETTE,
     KINDS,
     KIND_BY_ID,
+    CUSTOM_KIND,
+    NON_PROJECT_CATEGORIES,
     WEEKDAYS,
     round2,
     toNonNegative,
@@ -677,8 +758,11 @@
     isDateInRange,
     emptyState,
     defaultSubitems,
+    defaultSubitemTemplates,
+    normalizeSubitemTemplates,
     pickProjectColor,
     coerceState,
+    isNonProjectEntry,
     buildBackup,
     parseBackup,
     sumEntryHours,
