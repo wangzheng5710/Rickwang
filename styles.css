@@ -268,6 +268,10 @@ a {
   margin: 0 auto;
 }
 
+.tabbar-brand {
+  display: none;
+}
+
 .tab {
   display: flex;
   flex-direction: column;
@@ -1975,6 +1979,48 @@ a {
   padding: 0 12px;
   border-radius: 11px;
   font-size: 12.5px;
+}
+
+.layout-card {
+  padding-bottom: 14px;
+}
+
+.layout-card .setting-row {
+  padding-bottom: 9px;
+}
+
+.layout-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin: 0 14px;
+  padding: 4px;
+  border-radius: 14px;
+  background: var(--surface-2);
+}
+
+.layout-option {
+  min-height: 36px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.layout-option.is-active {
+  background: var(--bg-elevated);
+  color: var(--accent);
+  box-shadow: 0 2px 8px rgba(16, 24, 40, 0.08);
+}
+
+.layout-help {
+  margin: 9px 16px 0;
 }
 
 .rules-card {
@@ -4381,6 +4427,187 @@ a {
 .sheet-body > * {
   min-width: 0;
   max-width: 100%;
+}
+
+/* --------------------------------------------------------------------------
+   Desktop layout — automatic at 1024px, or forced from Settings
+   -------------------------------------------------------------------------- */
+
+html[data-layout="desktop"] {
+  --desktop-nav-height: 64px;
+}
+
+html[data-layout="desktop"] .app-shell {
+  padding-top: calc(var(--desktop-nav-height) + var(--safe-top));
+}
+
+html[data-layout="desktop"] .view {
+  max-width: 1120px;
+  padding: 30px 32px 100px;
+}
+
+html[data-layout="desktop"] .view[data-page="calendar"] {
+  max-width: 980px;
+}
+
+html[data-layout="desktop"] .view[data-page="project"] {
+  max-width: 960px;
+}
+
+html[data-layout="desktop"] .view[data-page="day"] {
+  max-width: 900px;
+}
+
+html[data-layout="desktop"] .view[data-page="settings"] {
+  max-width: 940px;
+}
+
+html[data-layout="desktop"] .page-title {
+  font-size: 36px;
+}
+
+html[data-layout="desktop"] .view[data-page="calendar"] .page-head {
+  margin: 2px 2px 18px;
+}
+
+html[data-layout="desktop"] .view[data-page="calendar"] .page-title {
+  font-size: 32px;
+}
+
+html[data-layout="desktop"] .tabbar {
+  top: 0;
+  bottom: auto;
+  padding: var(--safe-top) var(--safe-right) 0 var(--safe-left);
+  border-top: 0;
+  border-bottom: 1px solid var(--line);
+  box-shadow: 0 8px 30px rgba(16, 24, 40, 0.04);
+}
+
+html[data-layout="desktop"] .tabbar-inner {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: var(--desktop-nav-height);
+  min-height: var(--desktop-nav-height);
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: 0 32px;
+}
+
+html[data-layout="desktop"] .tabbar-brand {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-right: auto;
+  color: var(--text);
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+
+html[data-layout="desktop"] .tabbar-brand-mark {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #2F6BFF, #6B54F5);
+  color: #FFFFFF;
+  font-size: 15px;
+  font-weight: 800;
+  box-shadow: 0 6px 16px rgba(47, 107, 255, 0.25);
+}
+
+html[data-layout="desktop"] .tab {
+  flex-direction: row;
+  gap: 7px;
+  min-height: 40px;
+  padding: 0 14px;
+  border-radius: 11px;
+  font-size: 13px;
+  letter-spacing: 0;
+  transition: color 0.16s ease, background 0.16s ease;
+}
+
+html[data-layout="desktop"] .tab .icon {
+  width: 18px;
+  height: 18px;
+}
+
+html[data-layout="desktop"] .tab.is-active {
+  background: var(--accent-soft);
+}
+
+html[data-layout="desktop"] .tab:active {
+  transform: none;
+}
+
+html[data-layout="desktop"] .tab:hover {
+  background: var(--surface-2);
+}
+
+html[data-layout="desktop"] .tab.is-active:hover {
+  background: var(--accent-soft);
+}
+
+html[data-layout="desktop"] .fab {
+  right: max(28px, calc((100vw - 1120px) / 2 + 28px));
+  bottom: calc(28px + var(--safe-bottom));
+}
+
+@media (min-width: 860px) {
+  html[data-layout="desktop"] .project-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+    align-items: start;
+    gap: 16px;
+  }
+}
+
+@media (max-width: 760px) {
+  html[data-layout="desktop"] .tabbar {
+    padding-left: var(--safe-left);
+    padding-right: var(--safe-right);
+  }
+
+  html[data-layout="desktop"] .tabbar-inner {
+    justify-content: center;
+    gap: 2px;
+    padding: 0 8px;
+  }
+
+  html[data-layout="desktop"] .tabbar-brand {
+    display: none;
+  }
+
+  html[data-layout="desktop"] .tab {
+    gap: 5px;
+    padding: 0 10px;
+    font-size: 12px;
+  }
+
+  html[data-layout="desktop"] .tab .icon {
+    width: 17px;
+    height: 17px;
+  }
+
+  html[data-layout="desktop"] .view {
+    padding: 20px 16px 92px;
+  }
+
+  html[data-layout="desktop"] .page-title {
+    font-size: 30px;
+  }
+
+  html[data-layout="desktop"] .view[data-page="calendar"] .page-title {
+    font-size: 27px;
+  }
+
+  html[data-layout="desktop"] .fab {
+    right: 18px;
+    bottom: calc(20px + var(--safe-bottom));
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

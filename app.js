@@ -11,12 +11,17 @@
   }
 
   const { escapeHtml: esc, formatHours } = C;
-  const APP_VERSION = '1.7.0';
+  const APP_VERSION = '1.8.0';
   const DEFAULT_PROJECT_NAME = 'T584xxxyyyy';
   const INSTALL_TIP_KEY = 'worklog.installTipDismissed';
   const PERIOD_MODE_KEY = 'worklog.ui.periodMode';
   const CALENDAR_MODE_KEY = 'worklog.ui.calendarMode';
   const CALENDAR_VIEW_KEY = 'worklog.ui.calendarView';
+  const LAYOUT_MODE_KEY = 'worklog.ui.layoutMode';
+  const DESKTOP_LAYOUT_QUERY = '(min-width: 1024px)';
+  const desktopLayoutMedia = typeof window.matchMedia === 'function'
+    ? window.matchMedia(DESKTOP_LAYOUT_QUERY)
+    : null;
 
   const els = {
     view: document.getElementById('view'),
@@ -33,7 +38,8 @@
     dateAnchor: null,
     calendarMode: readCalendarMode(),
     calendarAnchor: null,
-    calendarView: readCalendarView()
+    calendarView: readCalendarView(),
+    layoutMode: readLayoutMode()
   };
 
   let loadWarning = '';
@@ -114,6 +120,38 @@
     } catch (_) {
       return 'grid';
     }
+  }
+
+  function readLayoutMode() {
+    try {
+      const value = localStorage.getItem(LAYOUT_MODE_KEY);
+      return value === 'mobile' || value === 'desktop' ? value : 'auto';
+    } catch (_) {
+      return 'auto';
+    }
+  }
+
+  function isDesktopViewport() {
+    return desktopLayoutMedia ? desktopLayoutMedia.matches : window.innerWidth >= 1024;
+  }
+
+  function effectiveLayout() {
+    if (ui.layoutMode === 'desktop') return 'desktop';
+    if (ui.layoutMode === 'mobile') return 'mobile';
+    return isDesktopViewport() ? 'desktop' : 'mobile';
+  }
+
+  function layoutStatusText() {
+    const layout = effectiveLayout();
+    const preference = ui.layoutMode === 'auto' ? '自动识别' : '手动固定';
+    return `当前：${layout === 'desktop' ? '电脑版' : '手机版'} · ${preference}`;
+  }
+
+  function applyLayout() {
+    const layout = effectiveLayout();
+    document.documentElement.dataset.layout = layout;
+    const label = document.getElementById('layout-effective-label');
+    if (label) label.textContent = layoutStatusText();
   }
 
   function writeMode(page, mode) {
@@ -1393,6 +1431,7 @@
 
   function renderSettingsPage() {
     const standalone = isStandalone();
+    const layoutMode = ui.layoutMode === 'desktop' || ui.layoutMode === 'mobile' ? ui.layoutMode : 'auto';
     let installHTML;
     if (standalone) {
       installHTML = `
@@ -1424,7 +1463,7 @@
         <div class="page-head-main">
           <p class="eyebrow">本机数据</p>
           <h1 class="page-title">设置</h1>
-          <p class="page-sub">备份、恢复与使用说明</p>
+          <p class="page-sub">界面、备份与使用说明</p>
         </div>
         <div class="page-mark" aria-hidden="true">${icon('settings')}</div>
       </header>
@@ -1453,6 +1492,22 @@
               <span class="setting-text"><strong>清空所有数据</strong><span>删除全部项目、工时记录、非项目时间和每日备注，并恢复默认子条目模板。</span></span>
               <button class="btn btn-danger" type="button" data-action="clear-data">清空</button>
             </div>
+          </div>
+        </section>
+
+        <section class="settings-group">
+          <h2 class="section-title">界面布局</h2>
+          <div class="card settings-card layout-card">
+            <div class="setting-row">
+              <span class="setting-icon" aria-hidden="true">${icon('monitor')}</span>
+              <span class="setting-text"><strong>布局模式</strong><span id="layout-effective-label" aria-live="polite">${esc(layoutStatusText())}</span></span>
+            </div>
+            <div class="layout-options" role="group" aria-label="界面布局">
+              <button class="layout-option${layoutMode === 'auto' ? ' is-active' : ''}" type="button" data-action="set-layout" data-layout-mode="auto" aria-pressed="${layoutMode === 'auto'}">自动</button>
+              <button class="layout-option${layoutMode === 'mobile' ? ' is-active' : ''}" type="button" data-action="set-layout" data-layout-mode="mobile" aria-pressed="${layoutMode === 'mobile'}">手机版</button>
+              <button class="layout-option${layoutMode === 'desktop' ? ' is-active' : ''}" type="button" data-action="set-layout" data-layout-mode="desktop" aria-pressed="${layoutMode === 'desktop'}">电脑版</button>
+            </div>
+            <p class="field-help layout-help">自动：窗口宽度达到 1024px 时使用电脑版，否则使用手机版。手动选择会覆盖自动判断并记住。</p>
           </div>
         </section>
 
@@ -2813,6 +2868,20 @@
       return;
     }
 
+    if (action === 'set-layout') {
+      const mode = target.dataset.layoutMode;
+      if (mode !== 'auto' && mode !== 'mobile' && mode !== 'desktop') return;
+      if (ui.layoutMode !== mode) {
+        ui.layoutMode = mode;
+        try {
+          localStorage.setItem(LAYOUT_MODE_KEY, mode);
+        } catch (_) { /* UI preference only */ }
+        applyLayout();
+        render();
+      }
+      return;
+    }
+
     if (action === 'period-prev') {
       shiftPeriod(-1, periodPageForRoute(parseRoute()));
       return;
@@ -2963,6 +3032,12 @@
       if (!els.sheetRoot.childElementCount) render();
       return;
     }
+    if (event.key === LAYOUT_MODE_KEY) {
+      ui.layoutMode = readLayoutMode();
+      applyLayout();
+      if (!els.sheetRoot.childElementCount) render();
+      return;
+    }
     if (event.key !== C.STORAGE_KEY) return;
     state = loadState();
     if (!els.sheetRoot.childElementCount) render();
@@ -2997,6 +3072,18 @@
   window.addEventListener('focus', refreshIfDateChanged);
   window.addEventListener('pageshow', refreshIfDateChanged);
 
+  function handleLayoutMediaChange() {
+    if (ui.layoutMode === 'auto') applyLayout();
+  }
+  if (desktopLayoutMedia) {
+    if (typeof desktopLayoutMedia.addEventListener === 'function') {
+      desktopLayoutMedia.addEventListener('change', handleLayoutMediaChange);
+    } else if (typeof desktopLayoutMedia.addListener === 'function') {
+      desktopLayoutMedia.addListener(handleLayoutMediaChange);
+    }
+  }
+  window.addEventListener('resize', handleLayoutMediaChange);
+
   function registerServiceWorker() {
     if (!('serviceWorker' in navigator)) return;
     const secure = location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1';
@@ -3008,6 +3095,7 @@
     else window.addEventListener('load', start, { once: true });
   }
 
+  applyLayout();
   render();
   scheduleDateRefresh();
   registerServiceWorker();

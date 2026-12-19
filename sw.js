@@ -1,5 +1,5 @@
 /* 工时簿 service worker — offline app shell. Bump CACHE_NAME after changing any asset. */
-const CACHE_NAME = 'worklog-v1.7.0';
+const CACHE_NAME = 'worklog-v1.8.0';
 const APP_SHELL = [
   './',
   './index.html',
