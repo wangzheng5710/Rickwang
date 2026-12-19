@@ -184,8 +184,10 @@ try {
   })()`);
   await send('Page.reload', { ignoreCache: true });
   await waitFor(`document.querySelector('#view .empty-state')`, '初始空状态');
-  assert.equal(await evaluate(`document.querySelector('.tab[data-tab="dates"] span').textContent`), '记录');
-  assert.equal(await evaluate(`document.querySelector('.page-title').textContent`), '工时记录');
+  assert.equal(await evaluate(`document.querySelectorAll('.tabbar .tab').length`), 3);
+  assert.equal(await evaluate(`document.querySelector('.tab[data-tab="dates"]') === null`), true);
+  assert.equal(await evaluate(`document.querySelector('.tab[data-tab="calendar"]').classList.contains('is-active')`), true);
+  assert.equal(await evaluate(`document.querySelector('.page-title').textContent`), '工时日历');
 
   await evaluate(`document.querySelector('#fab').click(); true`);
   await waitFor(`document.querySelector('#project-form')`, '新建项目表单');
@@ -330,7 +332,7 @@ try {
   await shot('e05-day-detail-320.png');
   await setMetric(390, 844);
 
-  console.log('5. verify totals on calendar and record pages');
+  console.log('5. verify totals on the calendar page');
   await evaluate(`document.querySelector('[data-action="go-calendar"]').click(); true`);
   await waitFor(`document.querySelector('.calendar-card')`, '返回日历');
   assert.equal(await evaluate(`document.querySelector('.calendar-day[data-date="${TODAY}"] .calendar-day-hours').textContent`), '10h');
@@ -338,24 +340,10 @@ try {
   assert.equal(await evaluate(`document.querySelector('.period-projects-head span').textContent.trim()`), '本期 2h · 1 个项目');
   assert.equal(await evaluate(`Array.from(document.querySelectorAll('.period-project-row')).length`), 1);
 
-  await evaluate(`document.querySelector('[data-tab="dates"]').click(); true`);
-  await waitFor(`document.querySelector('.date-card.is-today')`, '记录页');
-  assert.equal(await evaluate(`document.querySelector('.tab[data-tab="dates"] span').textContent`), '记录');
-  assert.equal(await evaluate(`document.querySelector('.date-card.is-today .hours-pill').textContent`), '10h');
-  assert.equal(await evaluate(`document.querySelector('.date-card.is-today .project-group:not(.nonproject-group) .project-group-total').textContent.trim()`), '2h');
-  assert.equal(await evaluate(`document.querySelector('.date-card.is-today .nonproject-group .project-group-total').textContent.trim()`), '8h');
-  assert.equal(await evaluate(`document.querySelectorAll('.date-card.is-today .nonproject-row').length`), 1);
-  assert.deepEqual(
-    await evaluate(`Array.from(document.querySelectorAll('.stat-card .stat-value')).map(el => el.textContent.trim())`),
-    ['10h', '10h', '1个']
-  );
-  assert.equal(await evaluate(`document.querySelector('.period-projects-head span').textContent.trim()`), '本期 2h · 1 个项目');
-  await sleep(2500);
-  await shot('e04-record-page-nonproject.png');
   await setMetric(320, 568);
-  assert.equal(await evaluate(`document.documentElement.scrollWidth <= window.innerWidth + 1`), true, '320px 下含非项目时间的记录页不应横向溢出');
+  assert.equal(await evaluate(`document.documentElement.scrollWidth <= window.innerWidth + 1`), true, '320px 下含非项目时间的日历页不应横向溢出');
   await evaluate(`window.scrollTo(0, 0); true`);
-  await shot('e06-record-page-320.png');
+  await shot('e04-calendar-nonproject-320.png');
   await setMetric(390, 844);
 
   console.log('6. switch from the project entry form to non-project time');

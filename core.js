@@ -151,6 +151,11 @@
     return date ? (date.getDay() + 6) % 7 : 0;
   }
 
+  function isWeekend(dateString) {
+    const date = parseDateString(dateString);
+    return date ? date.getDay() === 0 || date.getDay() === 6 : false;
+  }
+
   function formatDateCN(dateString, options = {}) {
     const date = parseDateString(dateString);
     if (!date) return '';
@@ -679,6 +684,37 @@
     });
   }
 
+  function projectLastUsedMap(entries) {
+    const map = new Map();
+    for (const entry of entries || []) {
+      if (!entry || isNonProjectEntry(entry) || !entry.projectId) continue;
+      const date = entry.date || '';
+      const createdAt = Number(entry.createdAt) || 0;
+      const current = map.get(entry.projectId);
+      if (!current || date > current.date || (date === current.date && createdAt > current.createdAt)) {
+        map.set(entry.projectId, { date, createdAt });
+      }
+    }
+    return map;
+  }
+
+  function sortProjectsByRecentUse(projects, entries, today = todayString()) {
+    const base = sortProjects(projects, entries, today);
+    const lastUsed = projectLastUsedMap(entries);
+    const baseIndex = new Map(base.map((project, index) => [project.id, index]));
+    const used = base
+      .filter(project => lastUsed.has(project.id))
+      .sort((a, b) => {
+        const ua = lastUsed.get(a.id);
+        const ub = lastUsed.get(b.id);
+        if (ua.date !== ub.date) return ua.date < ub.date ? 1 : -1;
+        if (ua.createdAt !== ub.createdAt) return ub.createdAt - ua.createdAt;
+        return baseIndex.get(a.id) - baseIndex.get(b.id);
+      });
+    const unused = base.filter(project => !lastUsed.has(project.id));
+    return used.concat(unused);
+  }
+
   function summarizeMonth(entries, today = todayString()) {
     const key = monthKey(today);
     const days = new Set();
@@ -748,6 +784,7 @@
     diffDays,
     weekdayCN,
     weekdayMondayFirst,
+    isWeekend,
     formatDateCN,
     formatDateCompact,
     formatDateShort,
@@ -780,6 +817,8 @@
     getSubitemStatus,
     countOngoingProjects,
     sortProjects,
+    projectLastUsedMap,
+    sortProjectsByRecentUse,
     summarizeMonth,
     summarizeAll,
     subitemLabel

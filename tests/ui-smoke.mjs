@@ -137,18 +137,24 @@ try {
   await send('Page.reload', { ignoreCache: true });
   await waitFor(`document.querySelector('#view .page-head')`, '重置后页面加载');
   await waitFor(`document.querySelector('#view .empty-state')`, '空状态');
-  assert.equal(await evaluate(`document.querySelector('.page-title').textContent`), '工时记录');
-  assert.equal(await evaluate(`document.querySelectorAll('.tabbar .tab').length`), 4);
-  assert.equal(await evaluate(`document.querySelector('.tab[data-tab="dates"]').classList.contains('is-active')`), true);
-  assert.equal(await evaluate(`document.querySelector('.tab[data-tab="dates"] span').textContent`), '记录');
+  assert.equal(await evaluate(`document.querySelector('.page-title').textContent`), '工时日历');
+  assert.equal(await evaluate(`document.querySelectorAll('.tabbar .tab').length`), 3);
+  assert.equal(await evaluate(`document.querySelector('.tab[data-tab="calendar"]').classList.contains('is-active')`), true);
+  assert.equal(await evaluate(`document.querySelector('.tab[data-tab="dates"]') === null`), true);
+  assert.deepEqual(
+    await evaluate(`Array.from(document.querySelectorAll('.tabbar .tab span')).map(el => el.textContent)`),
+    ['日历', '项目', '设置']
+  );
+  assert.equal(await evaluate(`location.hash`), '#/calendar');
   assert.equal(await evaluate(`Boolean(document.querySelector('.install-tip'))`), true, 'iPhone Safari 应显示添加到主屏幕提示');
   assert.equal(await evaluate(`document.documentElement.scrollWidth <= window.innerWidth + 1`), true, '页面不应横向溢出');
-  await shot('01-date-empty.png');
+  await shot('01-calendar-empty.png');
 
   console.log('2. create project');
   await evaluate(`document.querySelector('#fab').click(); true`);
   await waitFor(`document.querySelector('#project-form')`, '新建项目表单');
   assert.equal(await evaluate(`document.querySelector('.sheet-title').textContent`), '新建项目');
+  assert.equal(await evaluate(`document.getElementById('project-name').value`), 'T584xxxyyyy');
   assert.equal(await evaluate(`document.querySelectorAll('.template-check').length`), 3);
   assert.equal(await evaluate(`Array.from(document.querySelectorAll('.template-check')).every(el => !el.checked)`), true, '子条目模板默认不应勾选');
   assert.equal(await evaluate(`Array.from(document.querySelectorAll('.template-hours-input')).every(el => el.disabled)`), true);
@@ -200,6 +206,7 @@ try {
   console.log('3. log first entry to Program');
   await evaluate(`document.querySelector('.detail-actions [data-action="open-entry"]').click(); true`);
   await waitFor(`document.querySelector('#entry-form')`, '工时表单');
+  assert.equal(await evaluate(`document.getElementById('entry-subitem').options[0].textContent.trim()`), '项目');
   await shot('04-entry-form.png');
   await evaluate(`(() => {
     const sel = document.getElementById('entry-subitem');
@@ -224,28 +231,17 @@ try {
   assert.equal(await evaluate(`Array.from(document.querySelectorAll('.subitem-metrics'))[1].textContent.replace(/\\s+/g, ' ').trim()`), '计划 20h 已用 2.5h 剩余 17.5h');
   await shot('05-project-detail-after-entry.png');
 
-  console.log('4. verify the V1.1 date page and add a direct entry');
-  await evaluate(`document.querySelector('[data-tab="dates"]').click(); true`);
-  await waitFor(`document.querySelector('.date-card.is-today')`, '日期页');
-  assert.equal(await evaluate(`document.querySelector('.page-title').textContent`), '工时记录');
-  assert.equal(await evaluate(`document.querySelector('.period-tab[data-period="week"]').classList.contains('is-active')`), true, '日期页默认应为 7 日视图');
-  assert.equal(await evaluate(`document.querySelector('.period-current').textContent`), '本周');
-  assert.deepEqual(
-    await evaluate(`Array.from(document.querySelectorAll('.stat-label')).map(el => el.textContent.trim())`),
-    ['7日工时', '今日工时', '进行中项目']
-  );
-  assert.deepEqual(
-    await evaluate(`Array.from(document.querySelectorAll('.stat-card .stat-value')).map(el => el.textContent.trim())`),
-    ['2.5h', '2.5h', '1个']
-  );
-  assert.equal(await evaluate(`document.querySelectorAll('.date-card').length`), 1);
-  assert.equal(await evaluate(`document.querySelector('.date-card.is-today .hours-pill').textContent`), '2.5h');
-  assert.equal(await evaluate(`document.querySelector('.date-card.is-today .project-group-name').textContent`), '官网改版');
-  assert.equal(await evaluate(`document.querySelector('.date-card.is-today .entry-row').textContent.includes('接口联调')`), true);
-  await shot('06-date-page.png');
-
-  await evaluate(`document.querySelector('.date-card.is-today .date-add').click(); true`);
-  await waitFor(`document.querySelector('#entry-form')`, '日期页记工时表单');
+  console.log('4. add a direct entry from the calendar and inspect the day detail');
+  await evaluate(`document.querySelector('[data-tab="calendar"]').click(); true`);
+  await waitFor(`document.querySelector('.calendar-card')`, '日历页');
+  assert.equal(await evaluate(`document.querySelector('.page-title').textContent`), '工时日历');
+  assert.equal(await evaluate(`document.querySelector('.tab[data-tab="calendar"]').classList.contains('is-active')`), true);
+  assert.equal(await evaluate(`document.querySelector('.period-tab[data-period="month"]').classList.contains('is-active')`), true, '日历页默认应显示当月');
+  assert.equal(await evaluate(`document.querySelector('.period-current').textContent`), '当月');
+  assert.equal(await evaluate(`document.querySelector('.calendar-day[data-date="${TODAY}"] .calendar-day-hours').textContent`), '2.5h');
+  await evaluate(`document.querySelector('.install-tip [data-action="dismiss-install-tip"]')?.click(); true`);
+  await evaluate(`document.querySelector('#fab').click(); true`);
+  await waitFor(`document.querySelector('#entry-form')`, '日历页记工时表单');
   await evaluate(`(() => {
     const subitem = document.getElementById('entry-subitem');
     subitem.value = '';
@@ -257,20 +253,8 @@ try {
     return true;
   })()`);
   await evaluate(`document.getElementById('entry-form').requestSubmit(); true`);
-  await waitFor(`!document.querySelector('#sheet-root .sheet')`, '日期页记工时表单关闭');
-  await waitFor(`document.querySelector('.date-card.is-today .hours-pill').textContent === '3.5h'`, '日期页今日工时更新');
-  assert.equal(await evaluate(`document.querySelectorAll('.date-card.is-today .entry-row').length`), 2);
-  await evaluate(`document.querySelector('.install-tip [data-action="dismiss-install-tip"]')?.click(); true`);
-  await shot('06b-date-page-two-entries.png');
-
-  console.log('4b. open the separate calendar page and a day detail');
-  await evaluate(`document.querySelector('[data-tab="calendar"]').click(); true`);
-  await waitFor(`document.querySelector('.calendar-card')`, '日历页');
-  assert.equal(await evaluate(`document.querySelector('.page-title').textContent`), '工时日历');
-  assert.equal(await evaluate(`document.querySelector('.tab[data-tab="calendar"]').classList.contains('is-active')`), true);
-  assert.equal(await evaluate(`document.querySelector('.period-tab[data-period="month"]').classList.contains('is-active')`), true, '日历页默认应显示当月');
-  assert.equal(await evaluate(`document.querySelector('.period-current').textContent`), '当月');
-  assert.equal(await evaluate(`document.querySelector('.calendar-day[data-date="${TODAY}"] .calendar-day-hours').textContent`), '3.5h');
+  await waitFor(`!document.querySelector('#sheet-root .sheet')`, '日历页记工时表单关闭');
+  await waitFor(`document.querySelector('.calendar-day[data-date="${TODAY}"] .calendar-day-hours').textContent === '3.5h'`, '日历今日工时更新');
   assert.equal(await evaluate(`document.querySelector('.calendar-head-value').textContent.trim()`), '3.5h');
   assert.equal(await evaluate(`document.querySelector('.calendar-head-meta').textContent.trim()`), '1 天有记录 · 1 个项目');
   await shot('07-calendar-page.png');
@@ -288,7 +272,7 @@ try {
   await evaluate(`document.querySelector('[data-action="go-calendar"]').click(); true`);
   await waitFor(`document.querySelector('.calendar-card')`, '返回日历');
 
-  console.log('5. open an empty day, add DB work, then compare the date page');
+  console.log('5. open an empty day and add DB work');
   await evaluate(`document.querySelector('.calendar-day[data-date="${OTHER_DAY}"]').click(); true`);
   await waitFor(`document.querySelector('.day-hero') && location.hash === '#/day/${OTHER_DAY}'`, '空白日期详情页');
   assert.equal(await evaluate(`Boolean(document.querySelector('.day-empty-state'))`), true);
@@ -322,30 +306,9 @@ try {
   assert.equal(await evaluate(`document.querySelector('.calendar-head-meta').textContent.trim()`), '2 天有记录 · 1 个项目');
   await shot('08b-calendar-two-days.png');
 
-  await evaluate(`document.querySelector('[data-tab="dates"]').click(); true`);
-  await waitFor(`document.querySelector('.date-card')`, '返回日期页');
-  await evaluate(`document.querySelector('.period-tab[data-period="month"]').click(); true`);
-  await waitFor(`document.querySelector('.period-tab[data-period="month"]').classList.contains('is-active')`, '日期页切到 30 日');
-  await waitFor(`document.querySelectorAll('.date-card').length === 2`, '日期页按日期列出两天');
-  assert.deepEqual(
-    await evaluate(`Array.from(document.querySelectorAll('.date-title')).map(el => el.textContent.replace('今天', '').replace('未来', '').trim())`),
-    [monthDay(TODAY), monthDay(OTHER_DAY)]
-  );
-  assert.deepEqual(
-    await evaluate(`Array.from(document.querySelectorAll('.date-card .hours-pill')).map(el => el.textContent)`),
-    ['3.5h', '1.5h']
-  );
-  assert.equal(await evaluate(`Array.from(document.querySelectorAll('.date-card .entry-row')).some(el => el.textContent.includes('接口联调'))`), true);
-  assert.equal(await evaluate(`Boolean(document.querySelector('.calendar-card'))`), false, '日期页不应出现日历网格');
-  await shot('09-date-page-two-days.png');
-
   console.log('6. reload and verify persistence');
   await send('Page.reload', {});
-  await waitFor(`document.querySelectorAll('.date-card').length === 2`, '刷新后日期页仍在');
-  assert.equal(await evaluate(`document.querySelector('.period-tab[data-period="month"]').classList.contains('is-active')`), true);
-  assert.equal(await evaluate(`document.querySelectorAll('.date-card .hours-pill')[0].textContent`), '3.5h');
-  await evaluate(`document.querySelector('[data-tab="calendar"]').click(); true`);
-  await waitFor(`document.querySelector('.calendar-card')`, '刷新后日历仍在');
+  await waitFor(`document.querySelector('.calendar-card') && location.hash === '#/calendar'`, '刷新后日历仍在');
   assert.equal(await evaluate(`document.querySelector('.calendar-day[data-date="${TODAY}"] .calendar-day-hours').textContent`), '3.5h');
   assert.equal(await evaluate(`document.querySelector('.calendar-day[data-date="${OTHER_DAY}"] .calendar-day-hours').textContent`), '1.5h');
   assert.equal(await evaluate(`Boolean(document.querySelector('.install-tip'))`), false, '关闭安装提示后不再显示');
@@ -594,7 +557,7 @@ try {
   await shot('18-clear-confirm.png');
   await evaluate(`document.querySelector('[data-confirm="ok"]').click(); true`);
   await waitFor(`!document.querySelector('.confirm-card')`, '清空确认框关闭');
-  await waitFor(`document.querySelector('#view .empty-state') && location.hash === '#/dates'`, '清空后显示引导页');
+  await waitFor(`document.querySelector('#view .empty-state') && location.hash === '#/calendar'`, '清空后显示引导页');
   assert.equal(await evaluate(`JSON.parse(localStorage.getItem('worklog.v1')).projects.length`), 0);
   assert.equal(await evaluate(`JSON.parse(localStorage.getItem('worklog.v1')).entries.length`), 0);
   await sleep(2600);
@@ -619,13 +582,6 @@ try {
   await waitFor(`JSON.parse(localStorage.getItem('worklog.v1')).projects.length === 1`, '项目已恢复');
   assert.equal(await evaluate(`JSON.parse(localStorage.getItem('worklog.v1')).entries.length`), 3);
   await shot('21-settings-restored.png');
-
-  await evaluate(`document.querySelector('[data-tab="dates"]').click(); true`);
-  await waitFor(`document.querySelectorAll('.date-card').length === 2`, '恢复后日期页');
-  assert.equal(await evaluate(`document.querySelectorAll('.date-card .hours-pill')[0].textContent`), '4h');
-  assert.equal(await evaluate(`Array.from(document.querySelectorAll('.date-card .entry-note')).some(el => el.textContent.includes('需求沟通与评审'))`), true);
-  assert.equal(await evaluate(`Boolean(document.querySelector('.calendar-card'))`), false);
-  await shot('22a-restored-date-page.png');
 
   await evaluate(`document.querySelector('[data-tab="calendar"]').click(); true`);
   await waitFor(`document.querySelector('.calendar-card')`, '恢复后日历页');
@@ -664,7 +620,7 @@ try {
   console.log('  service worker:', JSON.stringify(swState));
   assert.equal(swState.supported, true);
   assert.equal(swState.active, true);
-  assert.equal(swState.keys.includes('worklog-v1.5.0'), true, '离线缓存应使用当前缓存版本');
+  assert.equal(swState.keys.includes('worklog-v1.7.0'), true, '离线缓存应使用当前缓存版本');
   assert.ok(swState.cached >= 10, '离线缓存应包含应用资源');
   if (!swState.controller) {
     await send('Page.reload', {});

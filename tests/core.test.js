@@ -293,6 +293,31 @@ test('project sorting puts overdue/active before planned/done', () => {
   const sorted = C.sortProjects([active, planned, done, overdue], [], today);
   assert.deepEqual(sorted.map(item => item.id), ['p2', 'p1', 'p3', 'p4']);
 });
+test('weekend detection marks Saturday and Sunday', () => {
+  assert.equal(C.isWeekend('2026-12-19'), true);
+  assert.equal(C.isWeekend('2026-12-20'), true);
+  assert.equal(C.isWeekend('2026-12-18'), false);
+  assert.equal(C.isWeekend('not-a-date'), false);
+});
+test('project picker sorting puts the most recently recorded projects first', () => {
+  const projects = [
+    { id: 'a', name: 'A', plannedHours: 10, startDate: '2026-12-01', subitems: [] },
+    { id: 'b', name: 'B', plannedHours: 10, startDate: '2026-12-01', subitems: [] },
+    { id: 'c', name: 'C', plannedHours: 10, startDate: '2026-12-01', subitems: [] },
+    { id: 'd', name: 'D', plannedHours: 10, startDate: '2026-12-01', completed: true, subitems: [] }
+  ];
+  const entries = [
+    { type: 'project', projectId: 'b', date: '2026-12-18', createdAt: 1, hours: 1 },
+    { type: 'project', projectId: 'c', date: '2026-12-10', createdAt: 99, hours: 2 },
+    { type: 'project', projectId: 'b', date: '2026-12-10', createdAt: 100, hours: 3 },
+    { type: 'nonproject', projectId: '', date: '2026-12-19', hours: 9, category: '会议' }
+  ];
+  const used = C.projectLastUsedMap(entries);
+  assert.equal(used.get('b').date, '2026-12-18');
+  assert.equal(used.get('c').date, '2026-12-10');
+  const sorted = C.sortProjectsByRecentUse(projects, entries, '2026-12-19');
+  assert.deepEqual(sorted.map(project => project.id), ['b', 'c', 'a', 'd']);
+});
 
 console.log('backup, import and coercion');
 test('valid import round-trips projects and entries', () => {

@@ -11,10 +11,12 @@
   }
 
   const { escapeHtml: esc, formatHours } = C;
-  const APP_VERSION = '1.5.0';
+  const APP_VERSION = '1.7.0';
+  const DEFAULT_PROJECT_NAME = 'T584xxxyyyy';
   const INSTALL_TIP_KEY = 'worklog.installTipDismissed';
   const PERIOD_MODE_KEY = 'worklog.ui.periodMode';
   const CALENDAR_MODE_KEY = 'worklog.ui.calendarMode';
+  const CALENDAR_VIEW_KEY = 'worklog.ui.calendarView';
 
   const els = {
     view: document.getElementById('view'),
@@ -30,7 +32,8 @@
     dateMode: readDateMode(),
     dateAnchor: null,
     calendarMode: readCalendarMode(),
-    calendarAnchor: null
+    calendarAnchor: null,
+    calendarView: readCalendarView()
   };
 
   let loadWarning = '';
@@ -102,6 +105,14 @@
       return localStorage.getItem(CALENDAR_MODE_KEY) === 'week' ? 'week' : 'month';
     } catch (_) {
       return 'month';
+    }
+  }
+
+  function readCalendarView() {
+    try {
+      return localStorage.getItem(CALENDAR_VIEW_KEY) === 'list' ? 'list' : 'grid';
+    } catch (_) {
+      return 'grid';
     }
   }
 
@@ -439,9 +450,9 @@
   /* ------------------------------------------------------------------ */
 
   function parseRoute() {
-    const raw = (location.hash || '#/dates').replace(/^#\/?/, '');
+    const raw = (location.hash || '#/calendar').replace(/^#\/?/, '');
     const parts = raw.split('/').filter(Boolean);
-    const base = parts[0] || 'dates';
+    const base = parts[0] || 'calendar';
     if (base === 'projects') {
       if (parts[1]) {
         let projectId = parts[1];
@@ -451,14 +462,14 @@
       return { view: 'projects' };
     }
     if (base === 'settings') return { view: 'settings' };
-    if (base === 'calendar') return { view: 'calendar' };
+    if (base === 'calendar' || base === 'dates') return { view: 'calendar' };
     if (base === 'day') {
       const date = parts[1] || '';
       let decoded = date;
       try { decoded = decodeURIComponent(date); } catch (_) { /* keep raw */ }
       return { view: 'day', date: C.isValidDateString(decoded) ? decoded : '' };
     }
-    return { view: 'dates' };
+    return { view: 'calendar' };
   }
 
   function navigateTo(hash) {
@@ -471,7 +482,7 @@
   }
 
   function updateChrome(route, fabMode) {
-    let activeTab = 'dates';
+    let activeTab = 'calendar';
     if (route.view === 'calendar' || route.view === 'day') activeTab = 'calendar';
     else if (route.view === 'settings') activeTab = 'settings';
     else if (route.view === 'projects' || route.view === 'project') activeTab = 'projects';
@@ -491,18 +502,19 @@
   }
 
   function render() {
+    if (!location.hash || location.hash === '#' || location.hash === '#/' || location.hash === '#/dates') {
+      try {
+        history.replaceState(null, '', '#/calendar');
+      } catch (_) { /* keep the in-memory calendar route */ }
+    }
     const route = parseRoute();
     const today = C.todayString();
     lastToday = today;
     let html = '';
-    let title = '工时记录';
+    let title = '工时日历';
     let fabMode = 'hidden';
 
-    if (route.view === 'dates') {
-      html = renderDatesPage(today);
-      title = '工时记录';
-      fabMode = state.projects.length ? 'entry-today' : 'new-project';
-    } else if (route.view === 'calendar') {
+    if (route.view === 'calendar') {
       html = renderCalendarPage(today);
       title = '工时日历';
       fabMode = state.projects.length ? 'entry-today' : 'new-project';
@@ -570,78 +582,9 @@
       </div>`;
   }
 
-  function renderDatesPage(today) {
-    const period = getDisplayedPeriod(today, 'dates');
-    const range = period.range;
-    const periodSummary = C.summarizePeriod(state.entries, range.start, range.end);
-    const todayTotal = C.sumEntryHours(C.entriesForDate(state.entries, today));
-    const summary = C.summarizeAll(state.projects, state.entries, today);
-    const groups = C.groupEntriesByDate(periodSummary.entries, today, { includeToday: period.current });
-    const projectHours = C.projectHoursInRange(state.projects, state.entries, range.start, range.end);
-    const headRight = period.current
-      ? `<div class="page-mark" aria-hidden="true">${icon('clock')}</div>`
-      : `<button class="page-today-btn" type="button" data-action="period-today" aria-label="回到今天">今天</button>`;
-    const head = `
-      <header class="page-head">
-        <div class="page-head-main">
-          <p class="eyebrow">项目工时</p>
-          <h1 class="page-title">工时记录</h1>
-          <p class="page-sub">${esc(C.formatDateCN(today, { includeYear: false, includeWeekday: true }))}</p>
-        </div>
-        ${headRight}
-      </header>`;
-    const tip = shouldShowInstallTip() ? renderInstallTip() : '';
-
-    if (!state.projects.length && !state.entries.length) {
-      return `
-        ${head}
-        ${tip}
-        <section class="card empty-state">
-          <div class="empty-icon" aria-hidden="true">${icon('home-plus')}</div>
-          <h2>从第一个项目开始</h2>
-          <p>新建项目并填写计划工时；之后每天点右下角「＋」记录实际工时，剩余工时会自动算出来。</p>
-          <button class="btn btn-primary" type="button" data-action="new-project">${icon('plus')}新建项目</button>
-        </section>`;
-    }
-
-    const periodBar = renderPeriodBar(period, today);
-    const stats = `
-      <section class="stat-card" aria-label="工时概览">
-        <div class="stat">
-          <span class="stat-label">${period.mode === 'week' ? '7日工时' : '30日工时'}</span>
-          <strong class="stat-value">${formatHours(periodSummary.total)}<small>h</small></strong>
-        </div>
-        <div class="stat">
-          <span class="stat-label">今日工时</span>
-          <strong class="stat-value">${formatHours(todayTotal)}<small>h</small></strong>
-        </div>
-        <div class="stat">
-          <span class="stat-label">进行中项目</span>
-          <strong class="stat-value">${summary.ongoing}<small>个</small></strong>
-        </div>
-      </section>`;
-    const preview = projectHours.items.length
-      ? renderPeriodProjects(projectHours.items, projectHours.total)
-      : '';
-    const cards = groups.length
-      ? groups.map(group => renderDateCard(group, today)).join('')
-      : `<section class="card empty-state is-compact period-empty">
-           <h3>这个周期还没有工时</h3>
-           <p>可以看看其他周期，或者回到今天开始记录。</p>
-           <button class="btn btn-primary btn-small" type="button" data-action="period-today">${icon('clock')}回到今天</button>
-         </section>`;
-
-    return `
-      ${head}
-      ${tip}
-      ${periodBar}
-      ${stats}
-      ${preview}
-      <div class="date-list">${cards}</div>`;
-  }
-
   function renderCalendarPage(today) {
     const period = getDisplayedPeriod(today, 'calendar');
+    const view = ui.calendarView === 'list' ? 'list' : 'grid';
     const range = period.range;
     const periodSummary = C.summarizePeriod(state.entries, range.start, range.end);
     const projectHours = C.projectHoursInRange(state.projects, state.entries, range.start, range.end);
@@ -657,10 +600,12 @@
         </div>
         ${headRight}
       </header>`;
+    const tip = shouldShowInstallTip() ? renderInstallTip() : '';
 
     if (!state.projects.length && !state.entries.length) {
       return `
         ${head}
+        ${tip}
         <section class="card empty-state">
           <div class="empty-icon" aria-hidden="true">${icon('calendar')}</div>
           <h2>还没有项目</h2>
@@ -670,14 +615,19 @@
     }
 
     const periodBar = renderPeriodBar(period, today);
-    const calendar = renderCalendar(period, today, periodSummary);
+    const viewSwitch = renderCalendarViewSwitch(view);
+    const calendar = view === 'list'
+      ? renderCalendarList(period, today, periodSummary)
+      : renderCalendar(period, today, periodSummary);
     const preview = projectHours.items.length
       ? renderPeriodProjects(projectHours.items, projectHours.total)
       : '';
 
     return `
       ${head}
+      ${tip}
       ${periodBar}
+      ${viewSwitch}
       ${calendar}
       ${preview}`;
   }
@@ -756,28 +706,36 @@
     });
   }
 
-  function renderCalendar(period, today, periodSummary) {
-    const totals = hoursByDateMap();
-    const cells = buildCalendarCells(period);
+  function calendarMetaText(periodSummary) {
     const projectIds = new Set(
       periodSummary.entries
         .filter(entry => !isNonProjectEntry(entry) && entry.projectId)
         .map(entry => entry.projectId)
     );
-    const meta = !periodSummary.count
+    return !periodSummary.count
       ? '还没有记录'
       : (projectIds.size
         ? `${periodSummary.days} 天有记录 · ${projectIds.size} 个项目`
         : `${periodSummary.days} 天有记录 · 非项目时间`);
+  }
+
+  function renderCalendarHead(periodSummary) {
+    return `
+      <div class="calendar-head">
+        <div class="calendar-head-main">
+          <span class="calendar-head-label">本期工时</span>
+          <strong class="calendar-head-value">${formatHours(periodSummary.total)}<small>h</small></strong>
+        </div>
+        <span class="calendar-head-meta">${esc(calendarMetaText(periodSummary))}</span>
+      </div>`;
+  }
+
+  function renderCalendar(period, today, periodSummary) {
+    const totals = hoursByDateMap();
+    const cells = buildCalendarCells(period);
     return `
       <section class="card calendar-card" aria-label="工时日历">
-        <div class="calendar-head">
-          <div class="calendar-head-main">
-            <span class="calendar-head-label">本期工时</span>
-            <strong class="calendar-head-value">${formatHours(periodSummary.total)}<small>h</small></strong>
-          </div>
-          <span class="calendar-head-meta">${esc(meta)}</span>
-        </div>
+        ${renderCalendarHead(periodSummary)}
         <div class="calendar-weekdays" aria-hidden="true">
           <span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span><span>日</span>
         </div>
@@ -793,19 +751,144 @@
     const isFuture = cell.date > today;
     const hasHours = total > 0;
     const isOver = total > 8;
+    const isWeekendDay = C.isWeekend(cell.date);
     const classes = ['calendar-day'];
     if (isToday) classes.push('is-today');
     if (isFuture) classes.push('is-future');
     if (hasHours) classes.push('has-hours');
     if (isOver) classes.push('is-over');
+    if (isWeekendDay) classes.push('is-weekend');
     if (!cell.inPeriod) classes.push('is-outside');
     const dateLabel = C.formatDateCN(cell.date, { includeWeekday: true });
-    const aria = `${dateLabel}，${hasHours ? `已填 ${formatHours(total)} 小时${isOver ? '，超过 8 小时' : ''}` : '还没有记录'}`;
+    const aria = `${dateLabel}，${hasHours ? `已填 ${formatHours(total)} 小时${isWeekendDay ? '，非工作日' : ''}${isOver ? '，超过 8 小时' : ''}` : '还没有记录'}`;
     return `
       <button class="${classes.join(' ')}" type="button" data-action="open-day" data-date="${esc(cell.date)}" aria-label="${esc(aria)}">
         <span class="calendar-day-num">${Number(cell.date.slice(8, 10))}</span>
         <span class="calendar-day-hours">${hasHours ? `${formatHours(total)}h` : ''}</span>
       </button>`;
+  }
+
+  function renderCalendarViewSwitch(view) {
+    const isList = view === 'list';
+    return `
+      <div class="calendar-view-switch" role="group" aria-label="日历显示方式">
+        <button class="view-switch-btn${isList ? '' : ' is-active'}" type="button" data-action="set-calendar-view" data-view="grid" aria-pressed="${!isList}" title="日历视图">${icon('calendar')}日历</button>
+        <button class="view-switch-btn${isList ? ' is-active' : ''}" type="button" data-action="set-calendar-view" data-view="list" aria-pressed="${isList}" title="列表视图">${icon('list')}列表</button>
+      </div>`;
+  }
+
+  function calendarDayLineItems(entries) {
+    const lines = [];
+    for (const group of groupEntriesByProject(entries)) {
+      const bySubitem = new Map();
+      for (const entry of group.entries) {
+        const key = entry.subitemId || '';
+        let bucket = bySubitem.get(key);
+        if (!bucket) {
+          bucket = { entries: [] };
+          bySubitem.set(key, bucket);
+        }
+        bucket.entries.push(entry);
+      }
+      for (const [subitemId, bucket] of bySubitem) {
+        lines.push({
+          type: 'project',
+          project: group.project,
+          subitem: subitemId ? group.project.subitems.find(sub => sub.id === subitemId) || null : null,
+          hours: C.sumEntryHours(bucket.entries)
+        });
+      }
+    }
+    const nonProjectByCategory = new Map();
+    for (const entry of entries) {
+      if (!isNonProjectEntry(entry)) continue;
+      const category = nonProjectCategory(entry);
+      let bucket = nonProjectByCategory.get(category);
+      if (!bucket) {
+        bucket = { entries: [] };
+        nonProjectByCategory.set(category, bucket);
+      }
+      bucket.entries.push(entry);
+    }
+    for (const [category, bucket] of nonProjectByCategory) {
+      lines.push({ type: 'nonproject', category, hours: C.sumEntryHours(bucket.entries) });
+    }
+    return lines;
+  }
+
+  function renderCalendarDayLine(line) {
+    if (line.type === 'project') {
+      const subitem = line.subitem
+        ? `<span class="calendar-list-sep" aria-hidden="true">›</span><span class="calendar-list-sub">${esc(subitemTitle(line.subitem))}</span>`
+        : '';
+      return `
+        <span class="calendar-list-line">
+          <span class="calendar-list-main">
+            <span class="calendar-list-dot" style="--mark:${esc(line.project.color)}"></span>
+            <span class="calendar-list-name">${esc(line.project.name)}</span>
+            ${subitem}
+          </span>
+          <span class="calendar-list-hours-cell">
+            <span class="calendar-list-sep" aria-hidden="true">›</span>
+            <span class="calendar-list-hours">${formatHours(line.hours)}h</span>
+          </span>
+        </span>`;
+    }
+    return `
+      <span class="calendar-list-line is-nonproject">
+        <span class="calendar-list-main">
+          <span class="calendar-list-dot" style="--mark:var(--text-3)"></span>
+          <span class="calendar-list-name">${esc(line.category)}</span>
+        </span>
+        <span class="calendar-list-hours-cell">
+          <span class="calendar-list-sep" aria-hidden="true">›</span>
+          <span class="calendar-list-hours">${formatHours(line.hours)}h</span>
+        </span>
+      </span>`;
+  }
+
+  function renderCalendarList(period, today, periodSummary) {
+    const groups = C.groupEntriesByDate(periodSummary.entries, today)
+      .filter(group => group.entries.length > 0);
+    if (!groups.length) {
+      return `
+        <section class="card calendar-card calendar-list-card" aria-label="工时日历列表">
+          ${renderCalendarHead(periodSummary)}
+          <div class="calendar-list-empty">
+            <h3>本期还没有记录</h3>
+            <p>切回「日历」视图，可以按日期查看和记录工时。</p>
+          </div>
+        </section>`;
+    }
+    const rows = groups.map(group => {
+      const date = group.date;
+      const isToday = date === today;
+      const isWeekendDay = C.isWeekend(date);
+      const isOver = group.total > 8;
+      const classes = ['calendar-list-day'];
+      if (isToday) classes.push('is-today');
+      if (isWeekendDay) classes.push('is-weekend');
+      if (isOver) classes.push('is-over');
+      const dateLabel = C.formatDateCN(date, { includeWeekday: true });
+      return `
+        <button class="${classes.join(' ')}" type="button" data-action="open-day" data-date="${esc(date)}" aria-label="${esc(dateLabel)}，共 ${formatHours(group.total)} 小时">
+          <span class="calendar-list-date">
+            <strong class="calendar-list-daynum">${Number(date.slice(8, 10))}</strong>
+            <span class="calendar-list-month">${Number(date.slice(5, 7))}月</span>
+            <span class="calendar-list-weekday">${esc(C.weekdayCN(date))}</span>
+          </span>
+          <span class="calendar-list-details">
+            ${calendarDayLineItems(group.entries).map(renderCalendarDayLine).join('')}
+          </span>
+          <span class="calendar-list-chevron" aria-hidden="true">${icon('chevron-right')}</span>
+        </button>`;
+    }).join('');
+    return `
+      <section class="card calendar-card calendar-list-card" aria-label="工时日历列表">
+        ${renderCalendarHead(periodSummary)}
+        <div class="calendar-list">${rows}</div>
+        <p class="calendar-list-hint">仅显示本期有记录的日期，点一行查看当天明细</p>
+      </section>`;
   }
 
   function groupEntriesByProject(entries) {
@@ -823,49 +906,6 @@
       item.entries.push(entry);
     }
     return groups;
-  }
-
-  function renderDateCard(group, today) {
-    const isToday = group.date === today;
-    const isFuture = group.date > today;
-    const parts = group.date.split('-');
-    const total = group.total;
-    const entries = group.entries;
-    const dateLabel = C.formatDateCN(group.date, { includeWeekday: true });
-    const weekday = C.weekdayCN(group.date);
-
-    let body = '';
-    if (!entries.length) {
-      body = `
-        <div class="day-empty">
-          <div class="day-empty-text">
-            <strong>${isToday ? '今天还没有记录' : '这一天还没有记录'}</strong>
-            <span>花 10 秒记下今天的工时</span>
-          </div>
-          <button class="btn btn-soft btn-small" type="button" data-action="open-entry" data-date="${esc(group.date)}">${icon('plus')}记一笔</button>
-        </div>`;
-    } else {
-      body = renderDateEntriesHTML(entries);
-    }
-
-    return `
-      <section class="card date-card${isToday ? ' is-today' : ''}${isFuture ? ' is-future' : ''}" aria-label="${esc(dateLabel)}的工时记录">
-        <header class="date-head">
-          <div class="date-badge" aria-hidden="true">
-            <strong>${Number(parts[2])}</strong>
-            <small>${Number(parts[1])}月</small>
-          </div>
-          <div class="date-info">
-            <h2 class="date-title">${esc(C.formatDateCompact(group.date, today))}${isToday ? '<span class="today-pill">今天</span>' : (isFuture ? '<span class="today-pill future-pill">未来</span>' : '')}</h2>
-            <p class="date-sub">${esc(weekday)}${entries.length ? ` · ${entries.length} 条记录` : ''}</p>
-          </div>
-          <div class="date-head-right">
-            <span class="hours-pill${total > 0 ? '' : ' is-empty'}">${formatHours(total)}h</span>
-            <button class="icon-btn date-add" type="button" data-action="open-entry" data-date="${esc(group.date)}" aria-label="在${esc(C.formatDateCN(group.date, { includeYear: false }))}记一笔工时">${icon('plus')}</button>
-          </div>
-        </header>
-        ${body}
-      </section>`;
   }
 
   function renderDateProjectGroup(project, entries) {
@@ -1043,6 +1083,8 @@
 
   function renderProjectsPage(today) {
     const projects = C.sortProjects(state.projects, state.entries, today);
+    const activeProjects = projects.filter(project => !C.isCompleted(project));
+    const completedProjects = projects.filter(project => C.isCompleted(project));
     const summary = C.summarizeAll(state.projects, state.entries, today);
     const head = `
       <header class="page-head">
@@ -1060,7 +1102,7 @@
         <section class="card empty-state">
           <div class="empty-icon" aria-hidden="true">${icon('folder')}</div>
           <h2>还没有项目</h2>
-          <p>每个项目可以有自己的计划工时和日期，并包含 DB、Program、Document 三个子条目。</p>
+          <p>每个项目可以有自己的计划工时、日期和按需创建的自定义子条目。</p>
           <button class="btn btn-primary" type="button" data-action="new-project">${icon('plus')}新建项目</button>
         </section>`;
     }
@@ -1081,10 +1123,26 @@
         </div>
       </section>`;
 
+    const activeList = activeProjects.length
+      ? `<div class="project-list">${activeProjects.map(project => renderProjectCard(project, today)).join('')}</div>`
+      : '';
+    const completedList = completedProjects.length
+      ? `
+        <details class="completed-projects">
+          <summary class="completed-projects-summary">
+            <span class="completed-projects-title">已完成项目</span>
+            <span class="completed-projects-count">${completedProjects.length}</span>
+            <span class="completed-projects-chevron" aria-hidden="true">${icon('chevron-right')}</span>
+          </summary>
+          <div class="project-list completed-projects-list">${completedProjects.map(project => renderProjectCard(project, today)).join('')}</div>
+        </details>`
+      : '';
+
     return `
       ${head}
       ${stats}
-      <div class="project-list">${projects.map(project => renderProjectCard(project, today)).join('')}</div>`;
+      ${activeList}
+      ${completedList}`;
   }
 
   function renderProjectCard(project, today) {
@@ -1182,7 +1240,7 @@
 
     const recentHTML = recent.length
       ? `<div class="card recent-card">${recent.map(entry => renderRecentRow(project, entry)).join('')}</div>
-         ${projectEntries.length > recent.length ? `<p class="recent-more">仅显示最近 ${recent.length} 条，其余记录可在记录页查看。</p>` : ''}`
+         ${projectEntries.length > recent.length ? `<p class="recent-more">仅显示最近 ${recent.length} 条，其余记录可在日历页查看。</p>` : ''}`
       : `<section class="card empty-state is-compact">
            <h3>还没有工时记录</h3>
            <p>点「记工时」写下第一笔，项目已用和剩余工时就会更新。</p>
@@ -1404,10 +1462,12 @@
             <p><strong>项目已用工时</strong> = 项目整体直记的工时 + 该项目所有子条目的工时。</p>
             <p><strong>子条目已用工时</strong> = 该子条目下所有日期的工时之和。</p>
             <p><strong>剩余工时</strong> = 计划工时 − 已用工时；超出计划时会显示为负数。</p>
-            <p>未来日期记录的工时同样计入已用工时和剩余工时；记录页可以按 7 日（周）或 30 日（当月）查看项目工时。</p>
-            <p>记录页按周期用卡片列出工时；日历页用月历/周历查看每天的工时，点日期可以看当天的项目、条目、工作琐事备注，并可记录非项目时间。</p>
+            <p>未来日期记录的工时同样计入已用工时和剩余工时；日历页可以按 7 日（周）或 30 日（当月）查看工时。</p>
+            <p>日历页用月历/周历和列表视图查看每天的工时，点日期或列表行可以查看当天的项目、条目、工作琐事备注，并可记录非项目时间。</p>
             <p>非项目时间（休假、会议、培训等）计入当天合计和周期总工时，但不计入任何项目的已用工时和剩余工时。</p>
-            <p>日历页中某天的总工时超过 8 小时时，日期格会显示为橙色（正好 8 小时不触发）。</p>
+            <p>日历页中，周末（目前按周六、周日识别为非工作日）有工时会标红；工作日总工时超过 8 小时会标橙（正好 8 小时不触发）；周末优先显示红色。</p>
+            <p>日历页可切换「日历」和「列表」视图；列表视图按日期竖排，显示“项目/其他类型 › 子项目（如有）› 工时数”。</p>
+            <p>记录工时时，项目选择会按最近一次记录的时间排序，可按名称搜索；项目页里的已完成项目默认折叠。</p>
             <p>新建项目时可以修改、添加或删除子条目模板；模板名称会保存在本机并随备份导出，删除模板不会删除已有项目中的子条目。</p>
             <p>项目计划工时是项目的总预算，<strong>不会</strong>自动用子条目计划相加。子条目计划只用于拆分跟踪。</p>
             <p>项目完成状态由你手动确认；完成日期可以留空或选择未来日期，填写日期不会自动完成项目。</p>
@@ -1438,7 +1498,7 @@
   /* ------------------------------------------------------------------ */
 
   function ownershipOptions(project, selectedId) {
-    const options = ['<option value="">项目整体（直接工时）</option>'];
+    const options = ['<option value="">项目</option>'];
     for (const subitem of project.subitems) {
       const info = kindInfo(subitem.kind);
       const label = `${info.label} · ${subitemTitle(subitem)}`;
@@ -1497,8 +1557,28 @@
     const initialHours = editing ? formatHours(editing.hours) : '';
     const initialNote = editing ? (editing.note || '') : '';
 
-    const sortedProjects = C.sortProjects(state.projects, state.entries, today);
+    const sortedProjects = C.sortProjectsByRecentUse(state.projects, state.entries, today);
+    const projectLastUsed = C.projectLastUsedMap(state.entries);
     const projectOptions = sortedProjects.map(item => `<option value="${esc(item.id)}"${item.id === project.id ? ' selected' : ''}>${esc(item.name)}</option>`).join('');
+    const pickerOptions = sortedProjects.map(item => {
+      const status = C.getProjectStatus(item, state.entries, today);
+      const usage = projectLastUsed.get(item.id);
+      const recentLabel = usage
+        ? `最近 ${C.relativeDayLabel(usage.date, today) || C.formatDateShort(usage.date)}`
+        : '尚未记工时';
+      const selected = item.id === project.id;
+      return `
+        <button class="project-picker-option${selected ? ' is-selected' : ''}" type="button" role="option" aria-selected="${selected}" data-project-id="${esc(item.id)}">
+          <span class="project-picker-option-dot" style="--mark:${esc(item.color)}"></span>
+          <span class="project-picker-option-main">
+            <span class="project-picker-option-name">${esc(item.name)}</span>
+            <span class="project-picker-option-meta">${esc(status.label)} · ${esc(recentLabel)}</span>
+          </span>
+          <span class="project-picker-option-check" aria-hidden="true">${icon('check')}</span>
+        </button>`;
+    }).join('');
+    const initialProjectStatus = C.getProjectStatus(project, state.entries, today);
+    const projectTriggerMeta = `${initialProjectStatus.label} · 共 ${state.projects.length} 个项目`;
     const quickHours = ['0.5', '1', '1.5', '2', '4', '8'];
 
     const content = `
@@ -1512,12 +1592,26 @@
           </div>
 
           <div class="field">
-            <label class="field-label" for="entry-project">项目 <span class="required">*</span></label>
-            <select class="select" id="entry-project" name="projectId" required>${projectOptions}</select>
+            <label class="field-label" for="entry-project-trigger">项目 <span class="required">*</span><span class="field-hint">最近使用优先，可搜索</span></label>
+            <select class="visually-hidden" id="entry-project" name="projectId" tabindex="-1" aria-hidden="true">${projectOptions}</select>
+            <div class="project-picker">
+              <button class="project-picker-trigger" id="entry-project-trigger" type="button" aria-haspopup="listbox" aria-expanded="false">
+                <span class="project-picker-trigger-main">
+                  <span class="project-picker-current" id="entry-project-current">${esc(project.name)}</span>
+                  <span class="project-picker-current-meta" id="entry-project-current-meta">${esc(projectTriggerMeta)}</span>
+                </span>
+                ${icon('chevron-right', 'project-picker-chevron')}
+              </button>
+              <div class="project-picker-panel" id="entry-project-panel" hidden>
+                <input class="input project-picker-search" id="entry-project-search" type="search" placeholder="搜索项目名称" autocomplete="off" aria-label="搜索项目名称">
+                <div class="project-picker-list" role="listbox" aria-label="项目列表">${pickerOptions}</div>
+                <p class="project-picker-empty" id="entry-project-empty" hidden>没有找到匹配的项目</p>
+              </div>
+            </div>
           </div>
 
           <div class="field">
-            <label class="field-label" for="entry-subitem">工时归属 <span class="field-hint">项目整体或某个子条目</span></label>
+            <label class="field-label" for="entry-subitem">工时归属 <span class="field-hint">项目或某个子条目</span></label>
             <select class="select" id="entry-subitem" name="subitemId">${ownershipOptions(project, initialSubitemId)}</select>
           </div>
 
@@ -1563,6 +1657,12 @@
         const hoursInput = form.elements.hours;
         const noteInput = form.elements.note;
         const errorBox = form.querySelector('.form-error');
+        const projectPickerTrigger = form.querySelector('#entry-project-trigger');
+        const projectPickerPanel = form.querySelector('#entry-project-panel');
+        const projectPickerSearch = form.querySelector('#entry-project-search');
+        const projectPickerEmpty = form.querySelector('#entry-project-empty');
+        const projectPickerCurrent = form.querySelector('#entry-project-current');
+        const projectPickerMeta = form.querySelector('#entry-project-current-meta');
 
         function clearError() {
           errorBox.textContent = '';
@@ -1586,8 +1686,84 @@
         projectSelect.addEventListener('change', function () {
           const selectedProject = findProject(projectSelect.value);
           subitemSelect.innerHTML = ownershipOptions(selectedProject || { subitems: [] }, '');
+          syncProjectPicker();
           clearError();
         });
+
+        function syncProjectPicker() {
+          const selectedProject = findProject(projectSelect.value);
+          if (selectedProject) {
+            const status = C.getProjectStatus(selectedProject, state.entries, today);
+            projectPickerCurrent.textContent = selectedProject.name;
+            projectPickerMeta.textContent = `${status.label} · 共 ${state.projects.length} 个项目`;
+          }
+          projectPickerPanel.querySelectorAll('.project-picker-option').forEach(option => {
+            const selected = option.dataset.projectId === projectSelect.value;
+            option.classList.toggle('is-selected', selected);
+            option.setAttribute('aria-selected', String(selected));
+          });
+        }
+
+        function filterProjectOptions(query) {
+          const needle = String(query || '').trim().toLowerCase();
+          let visible = 0;
+          projectPickerPanel.querySelectorAll('.project-picker-option').forEach(option => {
+            const nameNode = option.querySelector('.project-picker-option-name');
+            const name = nameNode ? nameNode.textContent.toLowerCase() : '';
+            const show = !needle || name.includes(needle);
+            option.hidden = !show;
+            if (show) visible += 1;
+          });
+          projectPickerEmpty.hidden = visible > 0;
+        }
+
+        function setProjectPickerOpen(open) {
+          projectPickerPanel.hidden = !open;
+          projectPickerTrigger.setAttribute('aria-expanded', String(open));
+          projectPickerTrigger.classList.toggle('is-open', open);
+          projectPickerSearch.value = '';
+          filterProjectOptions('');
+          if (open) {
+            projectPickerPanel.scrollIntoView({ block: 'nearest' });
+            projectPickerSearch.focus();
+          }
+        }
+
+        projectPickerTrigger.addEventListener('click', function () {
+          setProjectPickerOpen(projectPickerPanel.hidden);
+        });
+        projectPickerSearch.addEventListener('input', function () {
+          filterProjectOptions(projectPickerSearch.value);
+        });
+        projectPickerSearch.addEventListener('keydown', function (event) {
+          if (event.key === 'Enter') event.preventDefault();
+        });
+        projectPickerPanel.addEventListener('click', function (event) {
+          const option = event.target.closest('.project-picker-option');
+          if (!option) return;
+          const nextProjectId = option.dataset.projectId;
+          if (projectSelect.value !== nextProjectId) {
+            projectSelect.value = nextProjectId;
+            projectSelect.dispatchEvent(new Event('change', { bubbles: true }));
+          }
+          setProjectPickerOpen(false);
+          projectPickerTrigger.focus();
+          clearError();
+        });
+        form.addEventListener('click', function (event) {
+          if (!projectPickerPanel.hidden && !event.target.closest('.project-picker')) {
+            setProjectPickerOpen(false);
+          }
+        });
+        form.addEventListener('keydown', function (event) {
+          if (event.key === 'Escape' && !projectPickerPanel.hidden) {
+            event.preventDefault();
+            event.stopPropagation();
+            setProjectPickerOpen(false);
+            projectPickerTrigger.focus();
+          }
+        });
+        syncProjectPicker();
 
         hoursInput.addEventListener('input', function () {
           syncQuickChips();
@@ -1617,7 +1793,7 @@
           const note = noteInput.value.trim();
 
           if (!C.isValidDateString(date)) return showError('请选择日期。', dateInput);
-          if (!selectedProject) return showError('请选择项目。', projectSelect);
+          if (!selectedProject) return showError('请选择项目。', projectPickerTrigger);
           if (!rawHours || !Number.isFinite(Number(rawHours)) || hours <= 0) return showError('请输入大于 0 的工时，例如 1.5。', hoursInput);
           if (hours > 24) return showError('单条记录的工时不能超过 24 小时。', hoursInput);
           if (subitemId && !selectedProject.subitems.some(sub => sub.id === subitemId)) {
@@ -1869,7 +2045,7 @@
     }
     const today = C.todayString();
     const project = editing || {
-      name: '',
+      name: DEFAULT_PROJECT_NAME,
       plannedHours: '',
       startDate: today,
       dueDate: '',
@@ -2540,8 +2716,8 @@
     ui.dateAnchor = null;
     ui.calendarAnchor = null;
     const saved = saveState();
-    navigateTo('#/dates');
-    if (location.hash === '#/dates') render();
+    navigateTo('#/calendar');
+    if (location.hash === '#/calendar') render();
     window.scrollTo(0, 0);
     if (saved) showToast('已清空所有数据');
   }
@@ -2622,6 +2798,18 @@
 
     if (action === 'set-period') {
       setPeriodMode(target.dataset.period, periodPageForRoute(parseRoute()));
+      return;
+    }
+
+    if (action === 'set-calendar-view') {
+      const view = target.dataset.view === 'list' ? 'list' : 'grid';
+      if (ui.calendarView !== view) {
+        ui.calendarView = view;
+        try {
+          localStorage.setItem(CALENDAR_VIEW_KEY, view);
+        } catch (_) { /* UI preference only */ }
+        render();
+      }
       return;
     }
 
@@ -2746,7 +2934,7 @@
     const link = event.target.closest('.tab');
     if (!link) return;
     const href = link.getAttribute('href');
-    const current = location.hash || '#/dates';
+    const current = location.hash || '#/calendar';
     if (href === current) {
       event.preventDefault();
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -2767,6 +2955,11 @@
     }
     if (event.key === CALENDAR_MODE_KEY) {
       ui.calendarMode = readCalendarMode();
+      if (!els.sheetRoot.childElementCount) render();
+      return;
+    }
+    if (event.key === CALENDAR_VIEW_KEY) {
+      ui.calendarView = readCalendarView();
       if (!els.sheetRoot.childElementCount) render();
       return;
     }

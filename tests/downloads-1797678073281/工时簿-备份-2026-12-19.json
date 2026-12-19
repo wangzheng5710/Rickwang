@@ -1,0 +1,141 @@
+{
+  "app": "worklog",
+  "version": 4,
+  "exportedAt": "2026-12-19T11:01:13.328Z",
+  "projects": [
+    {
+      "id": "p1",
+      "name": "最近项目",
+      "plannedHours": 20,
+      "startDate": "2026-12-19",
+      "dueDate": "",
+      "completedDate": "",
+      "completed": false,
+      "note": "",
+      "color": "#2F6BFF",
+      "subitems": [
+        {
+          "id": "s1",
+          "kind": "Custom",
+          "name": "需求分析",
+          "plannedHours": 5,
+          "startDate": "",
+          "dueDate": "",
+          "completedDate": "",
+          "completed": false,
+          "note": ""
+        }
+      ],
+      "createdAt": 1797678072576
+    },
+    {
+      "id": "p2",
+      "name": "较早项目",
+      "plannedHours": 15,
+      "startDate": "2026-12-19",
+      "dueDate": "",
+      "completedDate": "",
+      "completed": false,
+      "note": "",
+      "color": "#7C5CFF",
+      "subitems": [],
+      "createdAt": 1797678072577
+    },
+    {
+      "id": "p3",
+      "name": "未使用项目",
+      "plannedHours": 10,
+      "startDate": "2026-12-19",
+      "dueDate": "",
+      "completedDate": "",
+      "completed": false,
+      "note": "",
+      "color": "#12A594",
+      "subitems": [],
+      "createdAt": 1797678072578
+    },
+    {
+      "id": "p4",
+      "name": "已完成项目",
+      "plannedHours": 8,
+      "startDate": "",
+      "dueDate": "",
+      "completedDate": "2026-12-19",
+      "completed": true,
+      "note": "",
+      "color": "#E08A1E",
+      "subitems": [],
+      "createdAt": 1797678072579
+    }
+  ],
+  "entries": [
+    {
+      "id": "n1",
+      "date": "2026-12-05",
+      "type": "nonproject",
+      "projectId": "",
+      "subitemId": "",
+      "category": "会议",
+      "hours": 9,
+      "note": "周末会议",
+      "createdAt": 1
+    },
+    {
+      "id": "n2",
+      "date": "2026-12-01",
+      "type": "nonproject",
+      "projectId": "",
+      "subitemId": "",
+      "category": "培训",
+      "hours": 8,
+      "note": "培训",
+      "createdAt": 2
+    },
+    {
+      "id": "n3",
+      "date": "2026-12-02",
+      "type": "nonproject",
+      "projectId": "",
+      "subitemId": "",
+      "category": "休假",
+      "hours": 8,
+      "note": "休假",
+      "createdAt": 3
+    },
+    {
+      "id": "e1",
+      "date": "2026-12-05",
+      "type": "project",
+      "projectId": "p1",
+      "subitemId": "s1",
+      "hours": 1,
+      "note": "需求整理",
+      "createdAt": 4
+    },
+    {
+      "id": "e2",
+      "date": "2026-12-01",
+      "type": "project",
+      "projectId": "p2",
+      "subitemId": "",
+      "hours": 1,
+      "note": "直接工时",
+      "createdAt": 5
+    }
+  ],
+  "dayNotes": {},
+  "subitemTemplates": [
+    {
+      "id": "DB",
+      "name": "DB"
+    },
+    {
+      "id": "Program",
+      "name": "Program"
+    },
+    {
+      "id": "Document",
+      "name": "Document"
+    }
+  ]
+}
